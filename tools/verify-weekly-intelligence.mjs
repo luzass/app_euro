@@ -15,7 +15,7 @@ try{
  await page.clock.install({time:new Date('2026-11-26T15:00:00Z')})
  await page.route('**/src/main.tsx',route=>route.fulfill({contentType:'application/javascript',body:"import '/tools/weekly-preview-entry.tsx';"}))
  const report=weeklyReport(), actions=[]
- let captured=false, generated=false, failure=false
+ let captured=false, generated=false, failure=false, captureMode='empty'
  await page.route('**/rest/v1/rpc/**',async route=>{
   const name=new URL(route.request().url()).pathname.split('/').at(-1),body=route.request().postDataJSON();calls.push(name)
   let result
@@ -31,13 +31,24 @@ try{
  })
  await page.route('**/functions/v1/weekly-intelligence',async route=>{
   const body=route.request().postDataJSON();calls.push(body.action)
-  if(body.action==='capture'){captured=true;report.id=body.id}
+  assert.match(route.request().headers()['content-type'],/application\/json/)
+  if(body.action==='capture'){
+   if(captureMode==='empty')return route.fulfill({contentType:'application/json',body:'{}'})
+   if(captureMode==='json-error')return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'Falha em weekly_snapshot_save: o Supabase recusou o JSON enviado (PGRST102). Nenhuma chamada à OpenAI foi iniciada nesta tentativa.'})})
+   captured=true;report.id=body.id
+  }
   else {assert.equal(body.reviewed,true);assert.equal(body.include_notes,false);generated=true;if(failure)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Configure OPENAI_API_KEY e OPENAI_MODEL.'})});report.analysis=diagnosis();report.model='modelo-de-teste';report.generated_at='2026-11-26T15:01:00Z'}
   await route.fulfill({contentType:'application/json',body:JSON.stringify({report})})
  })
  await page.goto('http://127.0.0.1:5199')
  await page.getByText('Nenhuma fotografia selecionada.',{exact:true}).waitFor()
  await page.getByRole('button',{name:'Nova fotografia',exact:true}).click()
+ await page.getByRole('alert').getByText(/fotografia vazia ou incompleta/).waitFor()
+ assert.equal(generated,false)
+ captureMode='json-error';await page.getByRole('button',{name:'Nova fotografia',exact:true}).click()
+ await page.getByRole('alert').getByText(/weekly_snapshot_save/).waitFor()
+ assert.equal(generated,false)
+ captureMode='ok';await page.getByRole('button',{name:'Nova fotografia',exact:true}).click()
  await page.getByLabel('Preparar diagnóstico da IA').waitFor()
  assert.equal(generated,false)
  const generate=page.getByRole('button',{name:'Gerar diagnóstico com IA',exact:true})
@@ -72,6 +83,17 @@ try{
  assert.equal(actions[0].status,'concluida')
  await page.getByRole('button',{name:'Revisão dos resultados',exact:true}).click()
  await page.getByText('Conferimos os registros e combinamos os proximos retornos.').waitFor()
+ const pending={...actions[0],id:'30000000-0000-4000-8000-000000000002',suggestion_index:null,title:'Continuar abordagem de Direito',status:'andamento',execution:'',review:'',outcome:'pendente',version:1}
+ actions.push(pending)
+ await page.clock.setSystemTime(new Date('2026-11-30T15:00:00Z'))
+ await page.getByRole('button',{name:'Atualizar inteligência semanal',exact:true}).click()
+ await page.getByLabel('Semana da reunião',{exact:true}).selectOption('2026-11-30')
+ await page.getByText('Continuar abordagem de Direito',{exact:true}).waitFor()
+ await page.getByText('Pendência de semana anterior · origem 23/11/2026',{exact:true}).waitFor()
+ assert.equal(actions.length,2)
+ assert.equal(pending.week_start,'2026-11-23')
+ assert.equal(pending.status,'andamento')
+ assert.equal(pending.version,1)
  const output='outputs/weekly-intelligence-check';await mkdir(output,{recursive:true})
  await page.screenshot({path:`${output}/review-desktop.png`,fullPage:true})
  await page.getByRole('button',{name:'Diagnóstico',exact:true}).click()
@@ -84,5 +106,5 @@ try{
  await page.getByRole('button',{name:'Revisão dos resultados',exact:true}).click()
  await page.screenshot({path:`${output}/review-mobile.png`,fullPage:true})
  assert.deepEqual(errors,[])
- console.log('PASS: Empty state, snapshot capture without AI, privacy preview, explicit paid generation, configuration failure, approval without CRM writes, action execution/review persistence, no polling and desktop/mobile layouts.')
+ console.log('PASS: empty/invalid capture responses, explicit JSON transport, no paid capture, review/approval flow, Monday carryover without duplicating or closing tasks, no polling and desktop/mobile layouts.')
 }finally{if(browser)await browser.close();server.kill()}

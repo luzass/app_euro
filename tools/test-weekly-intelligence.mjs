@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { buildWeeklySnapshot, redactWeeklyText, validateWeeklyDiagnosis, weeklyAIInput, weeklyMonday } from '../supabase/functions/_shared/weeklyIntelligence.ts'
+import { buildWeeklySnapshot, redactWeeklyText, validateWeeklyDiagnosis, weeklyAIInput, weeklyMonday, weeklyText } from '../supabase/functions/_shared/weeklyIntelligence.ts'
 import { canAccessWeekly } from '../supabase/functions/_shared/weeklyAccess.ts'
 import { weeklySource,weeklyReport,diagnosis } from './weekly-fixture.mjs'
 import { canAccessPath } from '../src/lib/navigation.ts'
@@ -28,6 +28,20 @@ assert.equal(weeklyAIInput(snapshot,[],false).notes.length,0)
 assert.equal(redactWeeklyText('Ana confirmou, mas banana nao e nome.',['Ana']),'[pessoa] confirmou, mas banana nao e nome.')
 assert.ok(redactWeeklyText('CPF 123.456.789-01; email x@y.test; https://a.test',''.split(',')).includes('[email]'))
 assert.equal(weeklyMonday('2026-11-26'),'2026-11-23')
+const emoji=String.fromCodePoint(0x1f600)
+for(const limit of [150,200,600,1200,4000]) {
+ const safe=weeklyText('x'.repeat(limit-1)+emoji,limit)
+ assert.ok(safe.length<=limit)
+ assert.doesNotMatch(safe,/[\uD800-\uDFFF]/u,'Truncation must not split an emoji')
+ assert.equal(weeklyText(emoji,2),emoji,'Complete emoji must remain intact')
+}
+assert.equal(weeklyText('a\u0000b\ud83dc',100),'ab\ufffdc')
+assert.doesNotMatch(redactWeeklyText('x'.repeat(1199)+emoji),/[\uD800-\uDFFF]/u)
+const unicodeSource=weeklySource();unicodeSource.activities[0].note='x'.repeat(1199)+emoji
+const unicodeSnapshot=buildWeeklySnapshot(unicodeSource,'2026-11-25')
+assert.doesNotMatch(JSON.stringify(unicodeSnapshot),/\\ud[89ab][0-9a-f]{2}(?!\\ud[cdef])/i)
+unicodeSnapshot.notes[0].text='x'.repeat(599)+emoji
+assert.doesNotMatch(weeklyAIInput(unicodeSnapshot,[],true).notes[0].text,/[\uD800-\uDFFF]/u)
 assert.equal(validateWeeklyDiagnosis(diagnosis(),snapshot).suggestions.length,1)
 const invalid=diagnosis();invalid.findings[0].evidence=['inventado']
 assert.throws(()=>validateWeeklyDiagnosis(invalid,snapshot),/evidência/)

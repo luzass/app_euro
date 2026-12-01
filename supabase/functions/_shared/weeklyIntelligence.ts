@@ -25,14 +25,19 @@ export interface WeeklyAction {
 export interface WeeklySource { campaigns: CampaignData[]; captured_at: string; contacts: CrmContact[]; activities: Array<{ contact_id: string; author_id: string; occurred_at: string; channel: string; direction: string; note: string }>; members: WeeklyMember[]; documents: { pending: number; completed: number; average_hours: number | null } | null; warnings: string[]; sync?: {at:string|null;missing_sources:string[]} | null }
 const iso = (day: number) => new Date(day * 86400000).toISOString().slice(0, 10)
 const folded = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+export function weeklyText(value: string, limit: number) {
+  const text=value.split('\u0000').join('').replace(/[\uD800-\uDFFF]/gu,'\uFFFD').slice(0,limit)
+  // UTF-16 slicing must not leave half an emoji in a PostgreSQL JSONB payload.
+  return /[\uD800-\uDBFF]$/.test(text) ? text.slice(0,-1) : text
+}
 export function redactWeeklyText(value: string, names: string[] = []) {
-  let text = folded(value).slice(0, 4000)
+  let text = weeklyText(folded(value),4000)
   for (const name of names.map(name=>folded(name).trim()).filter(name => name.length >= 2).sort((a,b) => b.length-a.length)) {
     text = text.replace(new RegExp('(?<![a-z0-9])'+name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')+'(?![a-z0-9])', 'gi'), '[pessoa]')
   }
-  return text.replace(/https?:\/\/\S+/gi, '[link]').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
+  return weeklyText(text.replace(/https?:\/\/\S+/gi, '[link]').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
     .replace(/\b\d{2}[/.]\d{2}[/.]\d{4}\b/g, '[data pessoal]')
-    .replace(/\+?\d[\d().\s-]{7,}\d/g, '[identificador]').trim().slice(0, 1200)
+    .replace(/\+?\d[\d().\s-]{7,}\d/g, '[identificador]').trim(),1200)
 }
 export function weeklyMonday(day: string) {
   const n = dateDay(day)
@@ -105,7 +110,7 @@ export function buildWeeklySnapshot(source: WeeklySource, cutoff: string): Weekl
   add('crm/desistencias_percebidas', 'Motivos de desistência inferidos pelo atendente', contacts.filter(contact => contact.loss_data?.evidence==='staff_inferred').length, 'CRM · posição na captura')
   const losses = new Map<string,number>()
   for (const contact of contacts) if (contact.loss_data?.reason_label) {
-    const label = redactWeeklyText(contact.loss_data.reason_label,contacts.map(item=>item.current_data.nome || '')).slice(0,150)
+    const label = weeklyText(redactWeeklyText(contact.loss_data.reason_label,contacts.map(item=>item.current_data.nome || '')),150)
     losses.set(label,(losses.get(label)||0)+1)
   }
   for (const [label,count] of losses) add(`crm/desistencia/${normalizedText(label).replace(/[^A-Z0-9]+/g,'-')}`, 'Desistências registradas por motivo', count, label)
@@ -146,16 +151,30 @@ export function buildWeeklySnapshot(source: WeeklySource, cutoff: string): Weekl
   return { version: 1, period: '2027.1', cutoff, captured_at: source.captured_at, window_start: iso(cut-6), facts, warnings: [...new Set(warnings)], notes, notes_total: candidates.length, members: source.members }
 }
 
-export function weeklyAIInput(snapshot: WeeklySnapshot, actions: WeeklyAction[], includeNotes: boolean) {
+export const weeklyActionIsOpen=(action: WeeklyAction)=>action.status==='planejada' || action.status==='andamento'
+export const weeklyActionNeedsReview=(action: WeeklyAction)=>action.status!=='cancelada' && action.outcome==='pendente'
+const actionOrder=(a: WeeklyAction,b: WeeklyAction)=>a.due_date.localeCompare(b.due_date) || a.week_start.localeCompare(b.week_start) || a.id.localeCompare(b.id)
+export function weeklyActionsForWeek(actions: WeeklyAction[], week: string, review=false) {
+  return actions.filter(action=>action.week_start===week || action.week_start<week && (weeklyActionIsOpen(action) || review && weeklyActionNeedsReview(action)))
+    .sort((a,b)=>Number(a.week_start===week)-Number(b.week_start===week) || actionOrder(a,b))
+}
+export function weeklyPriorActions(actions: WeeklyAction[], week: string, reportId: string) {
+  const recent=new Date(week+'T12:00:00Z');recent.setUTCDate(recent.getUTCDate()-28)
+  return actions.filter(action=>action.report_id!==reportId && action.week_start<=week && (action.week_start>=recent.toISOString().slice(0,10) || weeklyActionIsOpen(action) || weeklyActionNeedsReview(action)))
+    .sort((a,b)=>Number(!weeklyActionIsOpen(a))-Number(!weeklyActionIsOpen(b)) || Number(!weeklyActionNeedsReview(a))-Number(!weeklyActionNeedsReview(b)) || actionOrder(a,b))
+}
+export function weeklyAIInput(snapshot: WeeklySnapshot, actions: WeeklyAction[], includeNotes: boolean, weekStart?: string) {
   const references = new Map(weeklyEvidenceCatalog(snapshot).map(item=>[item.key,item.id]))
+  const week=weekStart ?? weeklyMonday(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo'}).format(new Date(snapshot.captured_at)))
   const input = {
     period: snapshot.period, cutoff: snapshot.cutoff, captured_at: snapshot.captured_at, window_start: snapshot.window_start,
     evidence_protocol: 'Use evidence_id (F0001, F0002...) nos campos evidence e metric_key da resposta. Nao use a chave longa nem o rotulo como referencia.',
     facts: snapshot.facts.map(fact=>({...fact,evidence_id:references.get(fact.key) ?? null})), warnings: snapshot.warnings,
-    notes: includeNotes ? snapshot.notes.slice(0,40).map(note=>({...note,text:note.text.slice(0,600)})) : [], notes_total_available: snapshot.notes_total, notes_limit: 40,
-    previous_actions: actions.slice(0, 30).map((action, index) => ({ reference: `Compromisso ${index+1}`, week: action.week_start, title: redactWeeklyText(action.title).slice(0,200), status: action.status, metric_key: action.metric_key, metric_evidence_id: references.get(action.metric_key) ?? null, baseline: action.baseline, target: action.target,
+    notes: includeNotes ? snapshot.notes.slice(0,40).map(note=>({...note,text:weeklyText(note.text,600)})) : [], notes_total_available: snapshot.notes_total, notes_limit: 40,
+    previous_actions_total:actions.length, previous_actions_limit:30, previous_actions_omitted:Math.max(0,actions.length-30),
+    previous_actions: actions.slice(0, 30).map((action, index) => ({ reference: `Compromisso ${index+1}`, week: action.week_start, due_date:action.due_date, pending_from_previous_week:action.week_start<week && weeklyActionIsOpen(action), title: weeklyText(redactWeeklyText(action.title),200), status: action.status, metric_key: action.metric_key, metric_evidence_id: references.get(action.metric_key) ?? null, baseline: action.baseline, target: action.target,
       observed_now: snapshot.facts.find(fact => fact.key === action.metric_key)?.value ?? null,
-      outcome: action.outcome, execution: includeNotes ? redactWeeklyText(action.execution).slice(0,600) : '', review: includeNotes ? redactWeeklyText(action.review).slice(0,600) : '' })),
+      outcome: action.outcome, execution: includeNotes ? weeklyText(redactWeeklyText(action.execution),600) : '', review: includeNotes ? weeklyText(redactWeeklyText(action.review),600) : '' })),
   }
   if (JSON.stringify(input).length > 180000) throw new Error('Fotografia grande demais para uma única análise.')
   return input

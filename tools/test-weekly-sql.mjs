@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { weeklyReport,owner,seller,reportId,diagnosis } from './weekly-fixture.mjs'
+import {weeklyText} from '../supabase/functions/_shared/weeklyIntelligence.ts'
 const {PGlite}=createRequire(import.meta.url)(resolve(process.argv[2]))
 const db=new PGlite()
 const other='00000000-0000-4000-8000-000000000003'
@@ -63,7 +64,34 @@ try{
  assert.equal(collected.campaigns.at(-1).matriculados.length,1)
  assert.equal(collected.campaigns[0].inscritosError,'Base indisponivel')
  assert.equal(collected.documents,null)
- for(let i=0;i<9;i++){
+ const emoji=String.fromCodePoint(0x1f600)
+ const brokenText='x'.repeat(1199)+emoji.slice(0,1)
+ await assert.rejects(()=>db.query('select $1::jsonb',[JSON.stringify({text:brokenText})]),e=>e.code==='22P02')
+ const safeSnapshot={...snapshot,notes:[{reference:'Resumo 1',course:'Direito',campus:'Asa Sul',channel:'whatsapp',direction:'outbound',text:weeklyText('x'.repeat(1199)+emoji,1200)}]}
+ const nextId=crypto.randomUUID()
+ assert.equal((await rpc('weekly_snapshot_save',[nextId,'2026-11-25',safeSnapshot],'$1,$2,$3')).snapshot.notes.length,1,'Emoji boundary must be accepted by PostgreSQL JSONB')
+ await db.exec('reset role')
+ const pendingId=crypto.randomUUID(),reviewId=crypto.randomUUID(),futureId=crypto.randomUUID()
+ for(const [id,week,status,outcome] of [[pendingId,'2026-09-28','andamento','pendente'],[reviewId,'2026-09-28','concluida','pendente'],[futureId,'2026-12-07','planejada','pendente']]){
+  await db.query("insert into captacao_weekly_actions(id,report_id,week_start,title,plan,due_date,metric_key,status,outcome) values($1,$2,$3,'Compromisso antigo','Apoio ao candidato',$3,'crm/sem_registro_3d',$4,$5)",[id,reportId,week,status,outcome])
+ }
+ await db.query("insert into captacao_weekly_actions(id,report_id,week_start,title,plan,due_date,metric_key,status,outcome) select gen_random_uuid(),$1::uuid,date '2026-11-23','Encerrado','Registrado',date '2026-11-27','crm/sem_registro_3d','concluida','inconclusivo' from generate_series(1,302)",[reportId])
+ const beforePatch=(await db.query('select id,week_start,status,baseline,version from captacao_weekly_actions order by id')).rows
+ const carryoverPatch=(await readFile(new URL('../sql/captacao_semanal_preservar_pendencias.sql',import.meta.url),'utf8')).replaceAll('now()',"timestamptz '2026-11-26T15:00:00Z'")
+ await db.exec(carryoverPatch);await db.exec(carryoverPatch)
+ assert.deepEqual((await db.query('select id,week_start,status,baseline,version from captacao_weekly_actions order by id')).rows,beforePatch,'Migration must not duplicate, move or complete commitments')
+ await actor(owner)
+ const backlog=(await rpc('weekly_list')).actions
+ assert.ok(backlog.some(action=>action.id===pendingId),'Old open task remains beyond the 300 closed-record window')
+ assert.ok(backlog.some(action=>action.id===reviewId),'Old task awaiting result review remains available')
+ assert.equal(new Set(backlog.map(action=>action.id)).size,backlog.length)
+ const carryJob=crypto.randomUUID(),claim=await rpc('weekly_ai_claim',[nextId,carryJob],'$1,$2')
+ assert.ok(claim.actions.some(action=>action.id===pendingId),'AI receives open tasks older than 28 days')
+ assert.ok(claim.actions.some(action=>action.id===reviewId))
+ assert.equal(claim.actions.some(action=>action.id===futureId),false,'A historical report must not receive tasks from future weeks')
+ await rpc('weekly_ai_finish',[nextId,carryJob,null,null,'Teste sem chamada externa'],'$1,$2,$3,$4,$5')
+ await actor(other);await assert.rejects(()=>rpc('weekly_list'),e=>e.code==='42501');await actor(owner)
+ for(let i=0;i<8;i++){
   const id=crypto.randomUUID(),job=crypto.randomUUID()
   await rpc('weekly_snapshot_save',[id,'2026-11-25',snapshot],'$1,$2,$3')
   await rpc('weekly_ai_claim',[id,job],'$1,$2')
@@ -74,5 +102,5 @@ try{
  await assert.rejects(()=>rpc('weekly_ai_claim',[limitedId,crypto.randomUUID()],'$1,$2'),e=>e.code==='PT429')
  await db.exec('reset role;set role anon')
  await assert.rejects(()=>rpc('weekly_list'),e=>e.code==='42501')
- console.log('PASS: Private SQL/RPC guards, repeated migration, immutable snapshot retries, generation locks/idempotency, active source periods, missing sources, authoritative baselines, plan revisions and audit history.')
+ console.log('PASS: SQL/RPC guards, JSONB emoji regression, immutable snapshots, locks, limits, baselines/history, repeatable carryover patch, open tasks beyond 28 days/300 closed records, no future tasks and no mutation of commitments.')
 }catch(error){console.error(error.message,error.code,error.where||'');process.exitCode=1}finally{await db.close()}

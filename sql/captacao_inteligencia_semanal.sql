@@ -109,7 +109,10 @@ begin
  return jsonb_build_object('reports',(select coalesce(jsonb_agg(to_jsonb(r) order by created_at desc),'[]') from
   (select id,cutoff,week_start,created_at,generated_at,model,last_error from public.captacao_weekly_reports order by created_at desc limit 60) r),
   'actions',(select coalesce(jsonb_agg(to_jsonb(a) order by week_start desc,updated_at desc),'[]') from
-   (select * from public.captacao_weekly_actions order by week_start desc,updated_at desc limit 300) a),
+   (select * from public.captacao_weekly_actions where status in ('planejada','andamento') or (status<>'cancelada' and outcome='pendente')
+    union all
+    select * from (select * from public.captacao_weekly_actions where status not in ('planejada','andamento') and (status='cancelada' or outcome<>'pendente')
+      order by week_start desc,updated_at desc limit 300) recent_closed) a),
   'members',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'nome',nome,'alias','Equipe-'||substr(md5(id::text),1,8)) order by nome),'[]') from public.profiles where role in ('captacao','captacao_gerente') or id=auth.uid()));
 end $$;
 create or replace function public.weekly_get(p_id uuid) returns jsonb
@@ -134,7 +137,8 @@ begin
  update public.captacao_weekly_reports set generation_job=p_job,generation_started=now(),last_error=null where id=p_id returning * into r;
  return jsonb_build_object('already_done',false,'report',to_jsonb(r)-'generation_job',
   'actions',(select coalesce(jsonb_agg(to_jsonb(a)),'[]') from (select * from public.captacao_weekly_actions
-   where week_start>=r.week_start-28 and report_id<>p_id order by week_start desc,updated_at desc limit 30) a));
+   where report_id<>p_id and week_start<=r.week_start and (week_start>=r.week_start-28 or status in ('planejada','andamento') or (status<>'cancelada' and outcome='pendente'))
+   order by case when status in ('planejada','andamento') then 0 when status<>'cancelada' and outcome='pendente' then 1 else 2 end,due_date,week_start,id) a));
 end $$;
 create or replace function public.weekly_ai_finish(p_id uuid,p_job uuid,p_analysis jsonb,p_model text,p_error text default null) returns void
 language plpgsql security definer set search_path='' as $$
