@@ -61,6 +61,9 @@ for (const direction of ['estrategista de captacao e vendas consultivas', 'Pelo 
  assert.ok(sent.instructions.includes(direction), `Missing commercial guidance: ${direction}`)
 }
 assert.ok(sent.instructions.includes('ausencia de registro'))
+for(const costRule of ['CUSTO E CATEGORIA DO WHATSAPP','provavelmente marketing','conteudo misto continua marketing','NAO comprovam janela aberta','Nao presumir atendimento ou utility gratuito','Custo nao estimado: faltam tarifas e taxas confirmadas','Janela e categoria:','Custo:','menor custo por resposta util e matricula','mensagens efetivamente tarifadas','conforme o contrato','denominador zero ou custo desconhecido','medicao manual proposta']) {
+ assert.ok(sent.instructions.includes(costRule),`Missing template cost rule: ${costRule}`)
+}
 assert.equal(JSON.stringify(stored).includes('server-test-secret'),false)
 assert.equal((await call({action:'generate',id:reportId,include_notes:true,reviewed:true})).status,200)
 assert.equal(providerCalls,1,'Existing analysis must not trigger another paid call')

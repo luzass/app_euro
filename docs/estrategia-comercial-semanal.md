@@ -77,6 +77,28 @@ Comparar abordagens em grupos semelhantes por curso, campus e fase, mantendo ate
 Revisar em sete dias e acompanhar conversoes posteriores com janela explicita. Amostras pequenas
 permitem aprendizado descritivo, nao conclusao estatistica nem atribuicao causal automatica.
 
+## Custo dos templates de reativacao
+
+Revisao em 01/12/2026: [categorias da Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization)
+e [precificacao vigente](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing).
+Priorizar a documentacao tecnica atual, nao a suposicao de gratuidade de paginas antigas.
+Retomada comercial e provavelmente marketing; utility exige um evento real e ausencia de promocao.
+Nao trocar palavras para simular outra finalidade. A classificacao final e o status sao da Meta.
+Nao presumir gratuidade pela janela de 24 horas: conferir regras atuais, franquia e cobranca da conta.
+
+Cada proposta agora inclui `Janela e categoria:` e `Custo:` dentro do formato existente.
+O CRM tem registros manuais, nao confirmacao de janela, templates aprovados, faturamento ou franquia.
+Sem integracao com esses dados, a IA deve declarar o que falta, nao atribuir valor zero.
+Nenhuma tarifa foi adicionada ao snapshot ou presumida para a conta; nenhum envio foi automatizado.
+
+O piloto precisa de publico sem sobreposicao, responsavel e teto de gasto autorizado. Comparar
+variantes comerciais da mesma categoria, sem mudar a finalidade para tentar obter uma tarifa menor.
+Medir gasto observado por participante que respondeu de forma util e por matricula confirmada no
+grupo. Combinar previamente o que e uma resposta util. Registrar tambem mensagens subsequentes.
+Taxa do provedor segue o contrato: pode nao ter a mesma base de cobranca da Meta. Separar o custo
+incremental do piloto das mensalidades fixas ja contratadas e explicitar qualquer rateio.
+Esses custos sao propostas de medicao manual, nao novos indicadores automaticos ou CAC da IES.
+
 ## Publicacao e preservacao
 
 Nao ha alteracao de SQL, dos contatos, das permissoes, da cadencia ou do formato salvo do diagnostico.
