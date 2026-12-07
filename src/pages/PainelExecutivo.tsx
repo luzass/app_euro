@@ -64,28 +64,14 @@ export function PainelExecutivo() {
   const [refresh, setRefresh] = useState(0)
   const historyCache = useRef(new Map<string, CampaignData>())
   const cepCache = useRef<Awaited<ReturnType<typeof readTable>> | null>(null)
-  const lastRead = useRef(0)
-  const inFlight = useRef(false)
   const [state, setState] = useState({ loading: true, refreshing: true, error: '', data: [] as CampaignData[], cacheRows: [] as GenericRow[], cacheWarning: '', readAt: '', asOf: dateInBrazil() })
   const reload = () => { historyCache.current.clear(); cepCache.current = null; setRefresh((value) => value + 1) }
 
   useEffect(() => {
-    const check = () => {
-      if (document.visibilityState === 'visible' && !inFlight.current && Date.now() - lastRead.current >= 60000) setRefresh((value) => value + 1)
-    }
-    const timer = window.setInterval(check, 300000)
-    window.addEventListener('focus', check)
-    document.addEventListener('visibilitychange', check)
-    return () => { window.clearInterval(timer); window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check) }
-  }, [])
-
-  useEffect(() => {
     let cancelled = false
     async function load() {
-      inFlight.current = true
       setState((current) => ({ ...current, loading: current.data.length === 0, refreshing: true, error: '' }))
       if (!isSupabaseConfigured) {
-        inFlight.current = false
         setState((current) => ({ ...current, loading: false, refreshing: false, error: 'Configure o Supabase antes de carregar o painel executivo.' }))
         return
       }
@@ -102,8 +88,6 @@ export function PainelExecutivo() {
       ])
       if (!cancelled) {
         if (!cache.error) cepCache.current = cache
-        lastRead.current = Date.now()
-        inFlight.current = false
         setState({ loading: false, refreshing: false, error: '', data, cacheRows: cache.rows, cacheWarning: cache.error ? 'Cache de CEP indisponível. Endereços exibidos apenas quando já preenchidos nas matrículas.' : '', readAt: new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }).format(new Date()), asOf: dateInBrazil() })
       }
     }
@@ -143,7 +127,7 @@ export function PainelExecutivo() {
   const unavailableInscritos = state.data.filter((item) => item.inscritosError).map((item) => item.period)
   return <ExecutiveDataContext.Provider value={shared}><div className="space-y-6">
     <header className="flex flex-wrap items-start justify-between gap-4">
-      <div><h1 className="text-2xl font-semibold text-slate-950">Painel executivo</h1><p className="mt-1 text-sm text-slate-500">Processo seletivo atual: {currentPeriod} · consulta em {state.readAt}</p><p role="status" className="mt-1 text-xs text-slate-500">{state.refreshing ? 'Consultando novas cargas...' : 'Dados atuais consultados a cada 5 minutos enquanto o painel estiver aberto.'}</p></div>
+      <div><h1 className="text-2xl font-semibold text-slate-950">Painel executivo</h1><p className="mt-1 text-sm text-slate-500">Processo seletivo atual: {currentPeriod} · consulta em {state.readAt}</p><p role="status" className="mt-1 text-xs text-slate-500">{state.refreshing ? 'Consultando novas cargas...' : 'Consulta concluída.'}</p></div>
       <div className="flex flex-wrap gap-2">{showFilters && <><MedicineToggle checked={includeMedicine} onChange={(checked) => {
         setIncludeMedicine(checked)
         if (!checked) setFilters((current) => {

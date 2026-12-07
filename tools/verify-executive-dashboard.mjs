@@ -19,14 +19,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
   const output = resolve('outputs/executive-check')
   await mkdir(output, { recursive: true })
-  await page.addInitScript(() => {
-    const NativeDate = Date
-    class TestDate extends NativeDate {
-      constructor(...args) { if (args.length) super(...args); else super('2026-11-06T15:00:00Z') }
-      static now() { return new NativeDate('2026-11-06T15:00:00Z').valueOf() }
-    }
-    window.Date = TestDate
-  })
+  await page.clock.install({ time: new Date('2026-11-06T15:00:00Z') })
   const data = executiveFixture()
   data.at(-1).inscritos[0].forma_de_ingresso = 'PROUNI'
   for (const historical of data.filter((source) => ['2024.1', '2025.1', '2026.1'].includes(source.period))) {
@@ -224,15 +217,32 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Overview mobile horizontal overflow')
   await page.getByRole('tab', { name: 'Projeção 2027.1', exact: true }).click()
   await planning.getByLabel('Indicador do planejamento', { exact: true }).selectOption('inscritos')
-  const beforeAutomatic = requests
+  const beforeIdle = requests
   data.at(-1).inscritos.push({ ...data.at(-1).inscritos[0], cpf: '99999999999', candidato: 'Novo candidato', data_inscricao: '06/11/2026' })
+  data.at(-1).matriculados.push({ ...data.at(-1).matriculados[0], cpf: '99999999999', data_de_matricula: '06/11/2026' })
+  await page.clock.fastForward(600000)
   await page.evaluate(() => {
-    Date.now = () => new Date('2026-11-06T15:06:00Z').valueOf()
+    window.dispatchEvent(new Event('focus'))
     document.dispatchEvent(new Event('visibilitychange'))
   })
+  await page.waitForTimeout(100)
+  assert.equal(requests, beforeIdle, 'Idle time and recovering focus/visibility must not query the database')
+  await card('Inscritos').getByText('200', { exact: true }).waitFor()
+  await card('Calouros').getByText('6', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Atualizar', exact: true }).click()
   await card('Inscritos').getByText('201', { exact: true }).waitFor()
+  await card('Calouros').getByText('7', { exact: true }).waitFor()
   await planning.getByLabel('Direção do grupo selecionado', { exact: true }).getByText('61', { exact: true }).waitFor()
-  assert.equal(requests - beforeAutomatic, 2, 'Automatic refresh must fetch only current registrations and enrollments')
+  assert.equal(requests - beforeIdle, 15, 'Manual refresh must reload current data and historical references')
+  const beforeReopen = requests
+  await page.reload()
+  await card('Inscritos').getByText('201', { exact: true }).waitFor()
+  await card('Calouros').getByText('7', { exact: true }).waitFor()
+  assert.equal(requests - beforeReopen, 15, 'Opening the page must read fresh sources')
+  await planning.getByLabel('Indicador do planejamento', { exact: true }).selectOption('inscritos')
+  data.at(-1).matriculados.pop()
+  await page.getByRole('button', { name: 'Atualizar', exact: true }).click()
+  await card('Calouros').getByText('6', { exact: true }).waitFor()
   failInscritos = true
   await page.getByRole('button', { name: 'Atualizar', exact: true }).click()
   await card('Inscritos').getByText('—', { exact: true }).waitFor()
@@ -271,6 +281,13 @@ try {
   await card('Calouros').getByText('25', { exact: true }).waitFor()
   await comparison.getByText('1 CPF sem data de matrícula válida', { exact: true }).first().waitFor()
   await card('Calouros').screenshot({ path: resolve(output, 'forecast-history-fallback.png') })
+  const beforeNextDay = requests
+  await page.clock.fastForward(86400000)
+  assert.equal(requests, beforeNextDay, 'Keeping the panel open overnight must not poll')
+  await page.getByRole('button', { name: 'Atualizar', exact: true }).click()
+  await page.getByLabel('Data de corte', { exact: true }).waitFor()
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Data de corte"]')?.value === '2026-11-07')
+  assert.equal(requests - beforeNextDay, 15, 'Manual refresh advances the cutoff and reloads all sources')
   assert.deepEqual(errors, [])
   console.log('Executivo: navegação consolidada, fontes compartilhadas, quatro projeções, calendário, bloqueios, permissões e desktop/mobile verificados com dados fictícios.')
 } finally {

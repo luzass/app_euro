@@ -52,7 +52,7 @@ Os alvos de recomposicao da base e as metas institucionais de calouros ficam ape
 - Grupos historicos sem eventos atuais permanecem na tabela, para nao esconder cursos parados.
 - Inatividade de eventos nao prova falta de atendimento, evasao ou que a carga esta atualizada.
 - Historicos sao a carga preservada hoje, nao fotografias dos contratos na data antiga.
-- A atualizacao automatica existente a cada 5 minutos continua buscando somente 2027.1; o corte avanca por dia e os calculos reagem aos novos dados.
+- O painel consulta inscritos, matriculados e historicos ao entrar na pagina ou pelo botao Atualizar. Nao ha consultas periodicas nem ao recuperar foco/visibilidade. Trocar as abas internas reutiliza a mesma leitura. A data de corte e recalculada no fuso de Brasilia em cada consulta; se a pagina permanecer aberta de um dia para o outro, o botao Atualizar traz o novo corte e as cargas recentes.
 
 ## Controles do planejamento
 
