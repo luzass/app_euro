@@ -10,9 +10,11 @@ import {
   ChartNoAxesCombined,
   CalendarRange,
   BrainCircuit,
+  Send,
 } from 'lucide-react'
 import type { Profile, Role } from './types'
 import { eventAccessEmails } from './eventos.ts'
+import { disparosEmails } from './disparos.ts'
 import { weeklyOwnerEmail } from '../../supabase/functions/_shared/weeklyAccess.ts'
 
 export interface NavItem {
@@ -86,6 +88,13 @@ export const navItems: NavItem[] = [
     icon: CalendarRange,
     allowedRoles: ['admin', 'captacao_gerente'],
     allowedEmails: eventAccessEmails,
+  },
+  {
+    title: 'Disparos e Resultados',
+    path: '/app/disparos',
+    icon: Send,
+    allowedRoles: ['admin', 'captacao_gerente'],
+    allowedEmails: disparosEmails,
   },
   {
     title: 'Inteligência Semanal',

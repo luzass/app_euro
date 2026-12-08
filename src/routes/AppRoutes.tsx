@@ -18,6 +18,7 @@ import { PainelExecutivo } from '../pages/PainelExecutivo'
 import { TrafegoPagoSpike } from '../pages/TrafegoPagoSpike'
 import { EventosCaptacao } from '../pages/EventosCaptacao'
 import { InteligenciaSemanal } from '../pages/InteligenciaSemanal'
+import { DisparosCaptacao } from '../pages/DisparosCaptacao'
 
 function RootRedirect() {
   const { user, loading: authLoading } = useAuth()
@@ -155,6 +156,7 @@ export function AppRoutes() {
             element={<EventosCaptacao />}
           />
           <Route path="inteligencia-semanal" element={<InteligenciaSemanal />} />
+          <Route path="disparos" element={<DisparosCaptacao />} />
           <Route
             path="criar-usuario"
             element={
