@@ -77,6 +77,7 @@ import { CrmLossReasonManager } from '../components/CRM/CrmLossReasonManager'
 import { Loading } from '../components/UI/Loading'
 import { EmptyState } from '../components/UI/EmptyState'
 import { CRM_KANBAN_REFRESH } from '../lib/crmManagementCache'
+import { crmCourseKey, crmCourseLabel, crmCourseOptions } from '../lib/crmCourses'
 
 type Scope = 'mine' | 'unassigned' | 'all'
 const shortDate = (value: string) =>
@@ -134,7 +135,7 @@ function CardContent({
         {formatCrmPhone(contact.current_data.telefone)}
       </p>
       <p className="mt-2 break-words text-xs font-medium leading-5 text-slate-700">
-        {contact.current_data.curso || 'Curso não informado'}
+        {crmCourseLabel(contact.current_data.curso) || 'Curso não informado'}
       </p>
       <p className="break-words text-xs leading-5 text-slate-500">
         {contact.current_data.campus || 'Campus não informado'} ·{' '}
@@ -577,7 +578,7 @@ export function CrmKanbanView({
                   d.nome,
                   d.telefone,
                   contact.cpf,
-                  d.curso,
+                  crmCourseLabel(d.curso),
                   contact.loss_data?.reason_label,
                   contact.loss_data?.note,
                 ].join(' '),
@@ -587,7 +588,7 @@ export function CrmKanbanView({
               (kind === 'lead' && !contact.has_inscription && !contact.official_enrollment) ||
               (kind === 'matriculado' && contact.official_enrollment)) &&
             (!ownerFilter || contact.owner_id === ownerFilter) &&
-            (!course || d.curso === course) &&
+            (!course || crmCourseKey(d.curso) === course) &&
             (!campus || d.campus === campus) &&
             (!shift || d.turno === shift)
           )
@@ -600,8 +601,9 @@ export function CrmKanbanView({
   const boardColumns = archiveView === 'lost' ? [crmLossColumn]
     : archiveView === 'board' ? [...crmStages, crmLossColumn] : crmStages
   const draggingContact = contacts.find((contact) => contact.id === dragId)
-  const options = (field: string) =>
-    [
+  const options = (field: string) => field === 'curso'
+    ? crmCourseOptions(scoped.map(contact => contact.current_data.curso))
+    : [
       ...new Set(
         scoped
           .map((contact) => contact.current_data[field])
@@ -844,7 +846,7 @@ export function CrmKanbanView({
               >
                 <option value="">Todos</option>
                 {values.map((option) => (
-                  <option key={option}>{option}</option>
+                  <option key={option} value={label === 'Curso' ? crmCourseKey(option) : option}>{option}</option>
                 ))}
               </select>
             </label>

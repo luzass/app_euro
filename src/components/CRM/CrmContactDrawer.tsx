@@ -39,6 +39,7 @@ import { CrmLossPanel } from './CrmLossPanel'
 import { lossEvidence } from '../../lib/crmLoss'
 import { CrmDocumentsPanel } from './CrmDocumentsPanel'
 import type { CrmDocument } from '../../lib/crmDocuments'
+import { crmCourseLabel } from '../../lib/crmCourses'
 
 const stamp = (value: string) =>
   new Intl.DateTimeFormat('pt-BR', {
@@ -634,7 +635,7 @@ export function CrmContactDrawer({
                       <dd className="mt-1 break-words whitespace-pre-wrap text-sm text-slate-900">
                         {key === 'telefone'
                           ? formatCrmPhone(contact.current_data[key])
-                          : contact.current_data[key] || 'Não informado'}
+                          : (key === 'curso' ? crmCourseLabel(contact.current_data[key]) : contact.current_data[key]) || 'Não informado'}
                       </dd>
                     </div>
                   ))}

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
 import { crmFixture } from './test-crm-kanban.mjs'
 import { buildCrmActions, summarizeCrmActions } from '../src/lib/crmActions.ts'
+import { crmCourseKey } from '../src/lib/crmCourses.ts'
 
 const { chromium } = await import(
   pathToFileURL(resolve(process.argv[2], 'playwright/index.mjs')).href
@@ -47,6 +48,11 @@ try {
   await page.route('https://fonts.gstatic.com/**', (route) => route.abort())
   let rows = crmFixture(),
     eventId = 100
+  rows.forEach((row,index)=>{
+    if(index<5)return
+    const course=row.current_data.curso
+    row.current_data.curso=index%3===0?course.toUpperCase():index%3===1?course.toLowerCase():`  ${course}\u00a0 `
+  })
   let personaTimeout = true
   const reasons = [
     {
@@ -388,6 +394,20 @@ try {
   }
   await page.getByRole('button', { name: 'Filtros do quadro', exact: true }).click()
   assert.deepEqual(await selectableOwners(page.getByLabel('Filtrar responsável', { exact: true })), ['', 'seller-1', 'seller-3'])
+  const courseFilter=page.getByLabel('Filtrar curso',{exact:true})
+  assert.deepEqual(await courseFilter.locator('option').allTextContents(),['Todos','DIREITO','PSICOLOGIA'])
+  await courseFilter.selectOption('DIREITO')
+  const visibleIds=()=>page.locator('article[data-contact-id]').evaluateAll(cards=>cards.map(card=>card.dataset.contactId).sort())
+  assert.deepEqual(await visibleIds(),rows.filter(row=>crmCourseKey(row.current_data.curso)==='DIREITO').map(row=>row.id).sort())
+  assert.ok((await page.locator('article[data-contact-id] p.font-medium').allTextContents()).every(value=>value==='DIREITO'))
+  await page.screenshot({path:resolve(output,'crm-cursos-padronizados-desktop.png'),fullPage:true})
+  await courseFilter.selectOption('PSICOLOGIA')
+  assert.deepEqual(await visibleIds(),rows.filter(row=>crmCourseKey(row.current_data.curso)==='PSICOLOGIA').map(row=>row.id).sort())
+  await page.setViewportSize({width:390,height:844})
+  await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth)
+  await page.screenshot({path:resolve(output,'crm-cursos-padronizados-mobile.png'),fullPage:true})
+  await page.setViewportSize({width:1440,height:1050})
+  await courseFilter.selectOption('')
   await page.getByRole('button', { name: 'Filtros do quadro', exact: true }).click()
   await page.getByRole('button', { name: 'Abrir ficha de Carla Pereira', exact: true }).click()
   const legacyDrawer = page.getByRole('dialog', { name: 'Carla Pereira', exact: true })
@@ -397,12 +417,14 @@ try {
   assert.deepEqual(await selectableOwners(legacySelect), ['', 'seller-1', 'seller-3'])
   await legacyDrawer.getByRole('button', { name: 'Editar dados', exact: true }).click()
   const legacyForm = legacyDrawer.getByLabel('Responsável no cadastro', { exact: true })
+  assert.equal(await legacyDrawer.getByRole('textbox',{name:'Curso',exact:true}).inputValue(),'DIREITO')
   assert.equal(await legacyForm.inputValue(), 'seller-2')
   assert.deepEqual(await selectableOwners(legacyForm), ['', 'seller-1', 'seller-3'])
   await legacyDrawer.getByRole('textbox', { name: 'Nome completo', exact: true }).fill('Carla Pereira')
   await legacyDrawer.getByRole('button', { name: 'Salvar', exact: true }).click()
   await legacyDrawer.getByRole('button', { name: 'Editar dados', exact: true }).waitFor()
   assert.equal(calls.findLast(call => call.name === 'crm_kanban_save').data.p_patch.owner_id, undefined, 'Editing data preserves a historical owner without attempting reassignment')
+  assert.equal(calls.findLast(call => call.name === 'crm_kanban_save').data.p_patch.manual_data?.curso, undefined, 'Opening/editing another field must not replace source course just to change case')
   await legacyDrawer.getByRole('button', { name: 'Fechar ficha', exact: true }).click()
   const beforeActions = calls.length
   await page.getByRole('tab', { name: 'Lista de Ações', exact: true }).click()

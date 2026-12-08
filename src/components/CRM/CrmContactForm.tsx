@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Save } from 'lucide-react'
 import { crmAssignableMembers, type CrmData, type CrmMember } from '../../lib/crmKanban'
+import { crmCourseLabel } from '../../lib/crmCourses'
 
 export const crmInput =
   'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100 disabled:bg-slate-50 disabled:text-slate-500'
@@ -41,7 +42,7 @@ export function CrmContactForm({
 }) {
   const [data, setData] = useState<CrmData>(() =>
     Object.fromEntries([
-      ...fields.map(([key]) => [key, initial[key] ?? '']),
+      ...fields.map(([key]) => [key, key === 'curso' ? crmCourseLabel(initial[key]) : initial[key] ?? '']),
       ['observacao', initial.observacao ?? ''],
       ['ingressante_outra_ies', initial.ingressante_outra_ies ?? ''],
       ['ies_origem', initial.ies_origem ?? ''],
@@ -63,12 +64,14 @@ export function CrmContactForm({
           setError('Informe um CPF válido com 11 dígitos.')
           return
         }
+        const normalized = { ...data, curso: crmCourseLabel(data.curso) }
         const changes = cpf
           ? Object.fromEntries(
-              Object.entries(data).filter(([key, value]) => (value ?? '') !== (initial[key] ?? '')),
+              Object.entries(normalized).filter(([key, value]) =>
+                (value ?? '') !== (key === 'curso' ? crmCourseLabel(initial[key]) : initial[key] ?? '')),
             )
           : Object.fromEntries(
-              Object.entries(data).filter(
+              Object.entries(normalized).filter(
                 ([key, value]) =>
                   !['ingressante_outra_ies', 'ies_origem'].includes(key) || Boolean(value),
               ),
@@ -104,6 +107,7 @@ export function CrmContactForm({
               maxLength={key === 'nome' ? 200 : 500}
               value={data[key] ?? ''}
               disabled={busy}
+              onBlur={key === 'curso' ? () => setData(current => ({ ...current, curso: crmCourseLabel(current.curso) })) : undefined}
               onChange={(event) =>
                 setData((current) => ({ ...current, [key]: event.target.value }))
               }

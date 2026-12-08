@@ -4,6 +4,7 @@ import { crmStageLabel, crmWhatsapp, formatCrmPhone, type CrmContact, type CrmMe
 import { buildCrmActions, crmActionDay, crmActionDescription, crmActionInWindow, type CrmActionWindow } from '../../lib/crmActions'
 import type { CrmReminder } from '../../lib/crmWorkflow'
 import { crmButton, crmInput } from './CrmContactForm'
+import { crmCourseLabel } from '../../lib/crmCourses'
 
 const kinds = { cadence: 'Cadência', manual: 'Retorno agendado', idle: 'Sem interação', response: 'Sem resposta' }
 const stamp = (time: number) => new Intl.DateTimeFormat('pt-BR', {
@@ -73,7 +74,7 @@ export function CrmActionList({ contacts, members, now, ownerId, onOpen }: {
             <li key={action.id} data-action-id={action.id} data-action-due={action.due} className="grid min-w-0 gap-3 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,.7fr)_auto] md:items-start">
               <div className="min-w-0 space-y-1 break-words">
                 <button className="text-left text-sm font-semibold text-sky-700 underline decoration-sky-200 underline-offset-2 hover:decoration-sky-700" onClick={() => onOpen(action)}>{data.nome || 'Nome não informado'}</button>
-                <p className="text-xs text-slate-600">{data.curso || 'Curso não informado'} · {data.campus || 'Campus não informado'} · {data.turno || 'Turno não informado'}</p>
+                <p className="text-xs text-slate-600">{crmCourseLabel(data.curso) || 'Curso não informado'} · {data.campus || 'Campus não informado'} · {data.turno || 'Turno não informado'}</p>
                 {data.telefone && <p className="text-xs text-slate-600">{formatCrmPhone(data.telefone)}</p>}
                 <p className="flex items-center gap-1 text-xs text-slate-500"><UserRound size={12} className="shrink-0" />{owner?.nome || 'Sem responsável'}</p>
               </div>
