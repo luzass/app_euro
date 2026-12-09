@@ -20,6 +20,7 @@ import {
   analyzeLeadFunnel,
   analyzeFunnelOverview,
   funnelStatusColors,
+  scopeFunnelEnrollments,
   scopeFunnelLeadsByDate,
   type FunnelChartKey as FunilChartKey,
   type FunnelSelections as FunilChartSelections,
@@ -33,7 +34,6 @@ import {
   pickText,
   titleize,
   type GenericRow,
-  type StudentTypeFilter,
 } from '../lib/dashboardHelpers'
 import { formatNumberBR } from '../lib/formatters'
 import { isSupabaseConfigured, normalizeSupabaseError } from '../lib/supabase'
@@ -201,7 +201,6 @@ export function DashboardFunil() {
   const [state, setState] = useState<FunilState>(initialState)
   const [leadMode, setLeadMode] = useState(false)
   const [includeMedicine, setIncludeMedicine] = useState(true)
-  const [studentTypeFilter, setStudentTypeFilter] = useState<StudentTypeFilter>('all')
   const [chartSelections, setChartSelections] =
     useState<FunilChartSelections>(initialChartSelections)
 
@@ -251,12 +250,13 @@ export function DashboardFunil() {
   }, [])
 
   const leadDateScope = useMemo(() => scopeFunnelLeadsByDate(state.leads), [state.leads])
+  const calouroRows = useMemo(() => scopeFunnelEnrollments(state.matriculados, activeFunnelPeriod), [state.matriculados])
   const analysis = useMemo(() => (leadMode ? analyzeLeadFunnel : analyzeFunnelOverview)([
     ...leadDateScope.rows.map(mapLead),
     ...state.inscritos.map(mapInscrito),
-    ...state.matriculados.map(mapMatriculado),
-  ], chartSelections, { includeMedicine, studentType: studentTypeFilter }), [
-    chartSelections, leadMode, includeMedicine, leadDateScope.rows, state.inscritos, state.matriculados, studentTypeFilter,
+    ...calouroRows.map(mapMatriculado),
+  ], chartSelections, { includeMedicine, studentType: 'all' }), [
+    chartSelections, leadMode, includeMedicine, leadDateScope.rows, state.inscritos, calouroRows,
   ])
 
   const handleChartSelect = (chartKey: FunilChartKey, label: string, event?: unknown) => {
@@ -318,7 +318,7 @@ export function DashboardFunil() {
             <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">
               {leadMode ? 'Funil de leads' : `Visão geral do processo seletivo ${activeFunnelPeriod}`}
             </h1>
-            <p className="mt-2 text-sm text-slate-500">Leads desde 15/11/2026 · Inscrições e matrículas {activeFunnelPeriod}</p>
+            <p className="mt-2 text-sm text-slate-500">Leads desde 15/11/2026 · Inscrições {activeFunnelPeriod} · Matrículas de calouros com contrato ativo</p>
           </div>
 
           <div className="flex flex-wrap gap-3">
@@ -341,24 +341,6 @@ export function DashboardFunil() {
                 }
               }}
             />
-            {[
-              { id: 'all', label: 'Todos' },
-              { id: 'calouro', label: 'Calouros' },
-              { id: 'veterano', label: 'Veteranos' },
-            ].map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => setStudentTypeFilter(option.id as StudentTypeFilter)}
-                className={`rounded-2xl border px-4 py-3 text-sm font-semibold transition ${
-                  studentTypeFilter === option.id
-                    ? 'border-slate-950 bg-slate-950 text-white'
-                    : 'border-slate-200 bg-white text-slate-700'
-                }`}
-              >
-                {option.label}
-              </button>
-            ))}
             <button
               type="button"
               onClick={() => {
@@ -410,7 +392,7 @@ export function DashboardFunil() {
         {([
           { origin: 'Lead', title: 'Leads', value: analysis.leadsCount, helper: 'Total de leads no recorte' },
           { origin: 'Inscrito', title: 'Inscritos', value: analysis.inscritosCount, helper: leadMode ? 'Desses leads, com inscrição, incluindo matriculados' : `Total da base de inscritos ${activeFunnelPeriod}` },
-          { origin: 'Matriculado', title: 'Matriculados', value: analysis.matriculadosCount, helper: leadMode ? 'Desses leads, com registro na base de matrículas' : `Total da base de matriculados ${activeFunnelPeriod}` },
+          { origin: 'Matriculado', title: 'Matriculados', value: analysis.matriculadosCount, helper: leadMode ? 'Desses leads, calouros com contrato ativo · CPF único' : `Calouros com contrato ativo ${activeFunnelPeriod} · CPF único` },
         ] as const).map(item => (
           <button key={item.origin} type="button" aria-label={'Acompanhar ' + item.title.toLowerCase()}
             aria-pressed={item.origin === 'Lead' ? leadMode : chartSelections.origin.includes(item.origin)}

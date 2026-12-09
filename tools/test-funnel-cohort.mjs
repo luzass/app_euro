@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { analyzeLeadFunnel, analyzeFunnelOverview, funnelLeadCutoff, funnelLeadDay, scopeFunnelLeadsByDate } from '../src/lib/funnelCohort.ts'
+import { analyzeLeadFunnel, analyzeFunnelOverview, funnelLeadCutoff, funnelLeadDay, scopeFunnelLeadsByDate, scopeFunnelEnrollments } from '../src/lib/funnelCohort.ts'
+import { activePeople } from '../src/lib/campaignData.ts'
 const cpf = n => String(n).padStart(11, '0')
 const row = (origin, id, fields = {}) => ({ origin, cpf: cpf(id), curso: 'Não informado', campus: 'Não informado', processo: 'Não informado', turno: 'Não informado', studentType: 'calouro', ...fields })
 const selections = fields => ({ origin: [], status: [], curso: [], campus: [], processo: [], turno: [], ...fields })
@@ -100,4 +101,34 @@ const datedGeneral = analyzeFunnelOverview([
   ...[1, 2, 3].flatMap(id => [row('Inscrito', id), row('Matriculado', id)]),
 ], selections({}), options)
 assert.deepEqual(counts(datedGeneral), [3, 3, 3], 'Lead date eligibility never restricts general academic totals')
-console.log('PASS: general totals independent across three tables, separate lead-only intersections/statuses, lead cutoff/BRT/aliases, academic dates and unrelated registrations preserved in overview, filters, duplicates and source immutability.')
+const enrollment = (id, fields = {}) => ({ cpf: cpf(id), tipo_aluno: 'CALOURO', contrato: 'ATIVO', periodo_letivo: '2027.1', curso: 'Direito', ...fields })
+const enrolledPopulation = [
+  ...Array.from({ length: 25 }, (_, i) => enrollment(i + 1)),
+  ...Array.from({ length: 5 }, (_, i) => enrollment(i + 26, { tipo_aluno: 'VETERANO' })),
+  ...Array.from({ length: 59 }, (_, i) => enrollment(i + 31, { curso: 'Medicina' })),
+  enrollment(90, { curso: 'Medicina', contrato: 'CANCELADO' }),
+  enrollment(91, { curso: 'Medicina', contrato: 'CANCELADO', tipo_aluno: 'VETERANO' }),
+  enrollment(92, { curso: 'Medicina', contrato: 'CANCELADO', tipo_aluno: 'VETERANO' }),
+]
+const populationCopy = structuredClone(enrolledPopulation)
+const eligible = scopeFunnelEnrollments(enrolledPopulation, '2027.1')
+const mapped = eligible.map(item => row('Matriculado', 0, { cpf: item.cpf, curso: item.curso }))
+assert.equal(analyzeFunnelOverview(mapped, selections({}), options).matriculadosCount, 84)
+assert.equal(analyzeFunnelOverview(mapped, selections({}), { ...options, includeMedicine: false }).matriculadosCount, 25)
+assert.equal(activePeople(enrolledPopulation.filter(item => item.curso !== 'Medicina')).size, 30, 'Mixed total-base and renewal views retain active veterans')
+assert.deepEqual(enrolledPopulation, populationCopy)
+const edgeRows = [
+  enrollment(1), enrollment(1, { contrato: 'CANCELADO' }), enrollment(1),
+  enrollment(2, { tipo_aluno: '' }), enrollment(3, { tipo_aluno: null, tipo_de_ingresso: 'Vestibular' }),
+  enrollment(4, { periodo_letivo: '2026.2' }), enrollment(5, { periodo_letivo: '' }),
+  enrollment(6, { curso: 'Direito' }), enrollment(6, { curso: 'Psicologia', tipo_aluno: 'VETERANO' }),
+  enrollment(7, { periodo_letivo: '20271', contrato: 'CONTRATO ATIVO' }),
+]
+const strict = scopeFunnelEnrollments(edgeRows, '2027.1')
+assert.deepEqual(strict.map(item => item.cpf), [cpf(1), cpf(1), cpf(7)], 'Official type and period required; active mixed types are not inferred by course or ingresso')
+const strictMapped = strict.map(item => row('Matriculado', 0, { cpf: item.cpf, curso: item.curso }))
+assert.equal(analyzeFunnelOverview(strictMapped, selections({}), options).matriculadosCount, 2, 'Duplicate active links count once by CPF')
+assert.deepEqual(counts(run({}, options, [
+  row('Lead', 6), row('Inscrito', 6, { studentType: 'veterano' }), ...strictMapped,
+])), [1, 1, 0], 'Applicants are preserved, but veteran/mixed enrollment is not a lead conversion')
+console.log('PASS: independent totals, lead-only conversions, strict active-freshman/period eligibility (25 vs 30, Medicine 84 vs 92), veterans retained in mixed views, cutoff, filters, duplicates and immutability.')

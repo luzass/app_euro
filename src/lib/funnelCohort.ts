@@ -1,8 +1,13 @@
-import { cpfKey, dateDay, isMedicine } from './campaignData.ts'
+import { activeCalouroRows, cpfKey, dateDay, isMedicine, matriculasForPeriod } from './campaignData.ts'
 import { profileField } from './studentProfile.ts'
 import type { GenericRow } from './dashboardHelpers'
 
 export const funnelLeadCutoff = '2026-11-15'
+
+export function scopeFunnelEnrollments(rows: GenericRow[], period: string) {
+  return activeCalouroRows(matriculasForPeriod([{ period, inscritos: [], matriculados: rows }], period))
+}
+
 const leadCalendar = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
 })

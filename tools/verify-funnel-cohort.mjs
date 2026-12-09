@@ -35,6 +35,12 @@ try {
     calls.push(table)
     assert.ok(['leads_cursos', 'inscritos_20271', 'matriculados_20271'].includes(table))
     const enrolled = [...Array.from({ length: enrollmentCount }, (_, i) => inscription(i + 1)), ...[51, 52, 53, 101].map(inscription)].map(row => ({ ...row, filial: row.campus, tipo_de_ingresso: row.forma_de_ingresso, contrato: 'ATIVO', tipo_aluno: 'CALOURO', nivel_de_ensino: 'GRADUAÇÃO', periodo_letivo: '2027.1' }))
+    enrolled.push(
+      { ...enrolled[0], cpf: cpf(7), tipo_aluno: 'VETERANO' },
+      { ...enrolled[0], cpf: cpf(8), contrato: 'CANCELADO' },
+      { ...enrolled[0], cpf: cpf(9), tipo_aluno: '' },
+      { ...enrolled[0], cpf: cpf(10), periodo_letivo: '2026.2' },
+    )
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(table === 'leads_cursos' ? leads : table === 'inscritos_20271' ? inscriptions : enrolled) })
   })
   const kpi = label => page.locator('article').filter({ has: page.getByText(label, { exact: true }) })
@@ -61,7 +67,10 @@ try {
   await page.getByRole('status').filter({ hasText: 'Visão: Geral' }).waitFor()
   assert.equal(await chart('Funil por origem').locator('.recharts-bar-rectangle').count(), 3)
   assert.equal(await page.getByRole('heading', { name: 'Situação dos leads', exact: true }).count(), 0)
-  await page.getByText('Leads desde 15/11/2026 · Inscrições e matrículas 2027.1', { exact: true }).waitFor()
+  await page.getByText('Leads desde 15/11/2026 · Inscrições 2027.1 · Matrículas de calouros com contrato ativo', { exact: true }).waitFor()
+  await kpi('Matriculados').getByText('Calouros com contrato ativo 2027.1 · CPF único', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Veteranos', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Todos', exact: true }).count(), 0)
   await page.getByRole('status').filter({ hasText: '2 cadastros de lead sem data válida' }).waitFor()
   await page.getByRole('button', { name: 'Acompanhar leads', exact: true }).focus()
   await page.keyboard.press('Enter')
