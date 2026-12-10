@@ -33,7 +33,9 @@ import { crmRpc, loadCrmDetailSection, loadCrmPersona } from '../../lib/crmKanba
 import { useCrmDetailSection } from '../../hooks/useCrmDetailSection'
 import { CrmContactForm, crmButton, crmInput } from './CrmContactForm'
 import { todayInBrazil } from '../../lib/historyDateScope'
-import { activityDirections, crmAcademicProgress } from '../../lib/crmWorkflow'
+import { activityDirections, crmAcademicProgress, crmCadenceContext } from '../../lib/crmWorkflow'
+import { crmProcessStages, crmProcessStage, crmProcessLabel, crmInteractionLevels, crmInteractionLevel, crmInteractionStatuses } from '../../lib/crmJourney'
+import { CrmJourneyBadges } from './CrmJourneyBadges'
 import { CrmFollowupPanel } from './CrmFollowupPanel'
 import { CrmLossPanel } from './CrmLossPanel'
 import { lossEvidence } from '../../lib/crmLoss'
@@ -49,11 +51,11 @@ const stamp = (value: string) =>
   }).format(new Date(value))
 const localNow = () => {
   const d = new Date()
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
 }
 const localValue = (value: string) => {
   const d = new Date(value)
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
 }
 const labels: Record<string, string> = {
   nome: 'Nome',
@@ -148,6 +150,13 @@ function EventContent({
       </div>
     )
   }
+  if (event.event_type === 'journey') return <span>
+    {p.process_from !== p.process_to && <span className="block">Processo: {crmProcessLabel(String(p.process_from ?? 'Origem'))} → <strong>{p.process_to ? crmProcessLabel(String(p.process_to)) : 'Confirmado na origem'}</strong></span>}
+    {p.level_from !== p.level_to && <span className="block">Atendimento: <strong>{crmStageLabel(String(p.level_to ?? 'Não definido'))}</strong></span>}
+    {p.status_from !== p.status_to && <span className="block">Interação: <strong>{crmInteractionStatuses.find(status => status.id === (p.status_to ?? ''))?.label ?? 'Atualizada'}</strong></span>}
+  </span>
+  if (event.event_type === 'cadence_retroactive') return <span>Atendimento retroativo preservado · {String(p.code)} · sem concluir a cadência atual</span>
+  if (event.event_type === 'identity_confirmed') return <span>CPF vinculado ao mesmo atendimento · histórico e responsável preservados</span>
   if (event.event_type === 'stage')
     return (
       <span>
@@ -349,7 +358,8 @@ export function CrmContactDrawer({
     editable = canEditCrm(contact, profile)
   const operationalEditable = editable && !contact.loss_data
   const owner = members.find((member) => member.id === contact.owner_id)
-  const stage = crmStages.find((item) => item.id === contact.stage)!
+  const cadenceContext = crmCadenceContext(contact)
+  const stage = crmStages.find((item) => item.id === cadenceContext.stage)!
   const retroactiveCadence = cadence && Date.parse(occurred) < Date.parse(cadence.anchor)
   useEffect(() => {
     let live = true
@@ -450,7 +460,7 @@ export function CrmContactDrawer({
             <h2 id="crm-contact-title" className="break-words text-xl font-semibold text-slate-950">
               {contact.current_data.nome || 'Nome não informado'}
             </h2>
-            <p className="mt-1 text-sm text-slate-500">CPF {contact.cpf}</p>
+            <p className="mt-1 text-sm text-slate-500">{contact.cpf ? 'CPF ' + contact.cpf : 'CPF ainda não informado'}</p>
           </div>
           <button
             ref={closeRef}
@@ -466,16 +476,16 @@ export function CrmContactDrawer({
         <div className="shrink-0 space-y-3 border-b border-slate-200 px-5 py-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-xs text-slate-500">
-              <span>Fase</span>
+              <span>Situação no processo</span>
               <select
                 className={crmInput}
                 aria-label="Fase do contato"
-                value={contact.stage}
+                value={crmProcessStage(contact)}
                 disabled={!operationalEditable || busy}
-                onChange={(event) => void patch({ stage: event.target.value })}
+                onChange={(event) => void patch({ manual_data: { process_stage: event.target.value } })}
               >
-                {crmStages.map((item) => (
-                  <option key={item.id} value={item.id}>
+                {crmProcessStages.map((item) => (
+                  <option key={item.id} value={item.id} disabled={item.id === 'matriculado' && !contact.official_enrollment || contact.official_enrollment && item.id !== 'matriculado'}>
                     {item.label}
                   </option>
                 ))}
@@ -520,6 +530,26 @@ export function CrmContactDrawer({
               )}
             </div>
           </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1 text-xs text-slate-500">
+              <span>Nível de atendimento</span>
+              <select className={crmInput} aria-label="Nível de atendimento do contato" value={crmInteractionLevel(contact)?.id ?? ''}
+                disabled={!operationalEditable || busy || contact.official_enrollment}
+                onChange={event => void patch({ manual_data: { interaction_level: event.target.value } })}>
+                <option value="" disabled>Ainda não definido</option>
+                {crmInteractionLevels.map(level => <option key={level.id} value={level.id}>{level.label}</option>)}
+              </select>
+            </label>
+            <label className="space-y-1 text-xs text-slate-500">
+              <span>Situação da interação</span>
+              <select className={crmInput} aria-label="Situação da interação" value={contact.current_data.interaction_status ?? ''}
+                disabled={!operationalEditable || busy || contact.official_enrollment}
+                onChange={event => void patch({ manual_data: { interaction_status: event.target.value } })}>
+                {crmInteractionStatuses.map(status => <option key={status.id} value={status.id}>{status.label}</option>)}
+              </select>
+            </label>
+          </div>
+          <CrmJourneyBadges contact={contact} now={now} />
         </div>
         <nav
           aria-label="Abas da ficha"
@@ -554,12 +584,19 @@ export function CrmContactDrawer({
               <CrmContactForm
                 initial={editing.current_data}
                 cpf={editing.cpf}
+                existing
                 members={members}
                 manager={manager}
                 owner={editing.owner_id}
                 busy={busy}
                 onCancel={() => setEditing(null)}
-                onSave={async (data, _cpf, ownerId) => {
+                onSave={async (data, newCpf, ownerId) => {
+                  if (!editing.cpf && newCpf) {
+                    const identified = await crmRpc<CrmContact>('crm_kanban_identify_partial', { p_id: editing.id, p_cpf: newCpf, p_data: data, p_version: editing.version })
+                    onContactUpdated(identified)
+                    setEditing(null)
+                    return
+                  }
                   await onPatch(editing, {
                     manual_data: data,
                     ...(manager && ownerId !== editing.owner_id ? { owner_id: ownerId } : {}),
@@ -671,6 +708,7 @@ export function CrmContactDrawer({
                   >
                     <input
                       type="datetime-local"
+                      step="1"
                       aria-label="Data da próxima ação"
                       className={crmInput + ' sm:!w-auto'}
                       value={nextAction}
@@ -722,7 +760,7 @@ export function CrmContactDrawer({
                   onPatch={patch}
                   notify={notify}
                   onResume={() => {
-                    void crmRpc<CrmContact>('crm_kanban_resume_cadence', {
+                    void crmRpc<CrmContact>(contact.current_data.interaction_level ? 'crm_kanban_resume_cadence_v3' : 'crm_kanban_resume_cadence', {
                       p_id: contact.id,
                       p_version: contact.version,
                     })
@@ -733,10 +771,10 @@ export function CrmContactDrawer({
                       .catch((e) => notify(e.message, true))
                   }}
                   onRecord={(code, text) => {
-                    setCadence({ code, anchor: contact.stage_entered_at })
+                    setCadence({ code, anchor: cadenceContext.anchor })
                     setActivity(null)
                     setDirection('outbound')
-                    setOccurred(localNow())
+                    setOccurred(localValue(new Date(Math.ceil(Math.max(Date.now(), Date.parse(cadenceContext.anchor)) / 1000) * 1000).toISOString()))
                     setNote(text)
                     setTab('Atendimentos')
                   }}
@@ -751,7 +789,7 @@ export function CrmContactDrawer({
                   event.preventDefault()
                   setActivityBusy(true)
                   try {
-                    await crmRpc('crm_kanban_activity_v2', {
+                  await crmRpc(contact.current_data.interaction_level ? 'crm_kanban_activity_v3' : 'crm_kanban_activity_v2', {
                       p_contact: contact.id,
                       p_note: note,
                       p_channel: channel,
@@ -821,6 +859,7 @@ export function CrmContactDrawer({
                       className={crmInput}
                       aria-label="Data do atendimento"
                       type="datetime-local"
+                      step="1"
                       required
                       value={occurred}
                       onChange={(event) => setOccurred(event.target.value)}

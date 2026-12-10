@@ -50,13 +50,11 @@ import type { Profile } from '../lib/types'
 import {
   canEditCrm,
   crmAssignableMembers,
-  crmMovePreview,
   crmSearchKey,
-  crmStageLabel,
-  crmStages,
   crmWhatsapp,
   formatCrmPhone,
   isCrmManager,
+  matchesCrmInscriptionDate,
   type CrmContact,
   type CrmWorkspace,
 } from '../lib/crmKanban'
@@ -78,6 +76,8 @@ import { Loading } from '../components/UI/Loading'
 import { EmptyState } from '../components/UI/EmptyState'
 import { CRM_KANBAN_REFRESH } from '../lib/crmManagementCache'
 import { crmCourseKey, crmCourseLabel, crmCourseOptions } from '../lib/crmCourses'
+import { crmProcessStages, crmProcessStage, crmProcessLabel, crmJourneyMovePreview, crmInteractionLevels, crmInteractionLevel, crmInteractionMarker } from '../lib/crmJourney'
+import { CrmJourneyBadges } from '../components/CRM/CrmJourneyBadges'
 
 type Scope = 'mine' | 'unassigned' | 'all'
 const shortDate = (value: string) =>
@@ -127,6 +127,7 @@ function CardContent({
           </span>
         )}
       </div>
+      <CrmJourneyBadges contact={contact} now={now} />
       <h3 className="break-words text-sm font-semibold leading-5 text-slate-950">
         {contact.current_data.nome || 'Nome não informado'}
       </h3>
@@ -204,6 +205,8 @@ function SortableCard({
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.25 : 1,
+    borderTopWidth: crmInteractionLevel(contact) ? 3 : 1,
+    borderTopColor: crmInteractionLevel(contact)?.color,
   }
   const whatsapp = crmWhatsapp(contact.current_data.telefone)
   return (
@@ -332,6 +335,11 @@ export function CrmKanbanView({
     [campus, setCampus] = useState(''),
     [shift, setShift] = useState('')
   const [showFilters, setShowFilters] = useState(false)
+  const [inscriptionStart, setInscriptionStart] = useState('')
+  const [inscriptionEnd, setInscriptionEnd] = useState('')
+  const [interactionFilter, setInteractionFilter] = useState('')
+  const [unresponsiveOnly, setUnresponsiveOnly] = useState(false)
+  const invalidInscriptionRange = Boolean(inscriptionStart && inscriptionEnd && inscriptionStart > inscriptionEnd)
   const [view, setView] = useState<'board' | 'actions'>('board')
   const [drawerTab, setDrawerTab] = useState<'Dados' | 'Atendimentos'>('Dados')
   const [archiveView, setArchiveView] = useState<CrmArchiveView>('board')
@@ -506,10 +514,10 @@ export function CrmKanbanView({
     const after =
       event.activatorEvent.type === 'keydown' || Math.abs(centerDelta) < 1
         ? Boolean(
-            active && target && active.stage === target.stage && active.position < target.position,
+            active && target && crmContactColumn(active) === crmContactColumn(target) && active.position < target.position,
           )
         : centerDelta > 0
-    const next = crmMovePreview(
+    const next = crmJourneyMovePreview(
       contactsRef.current,
       String(event.active.id),
       String(event.over.id),
@@ -543,10 +551,10 @@ export function CrmKanbanView({
       setSelected(before.id)
       return
     }
-    if (before.stage === current.stage && before.position === current.position) return
+    if (crmProcessStage(before) === crmProcessStage(current) && before.position === current.position) return
     try {
-      await patch(before, { stage: current.stage, position: current.position })
-      notify('Contato movido para ' + crmStageLabel(current.stage) + '.')
+      await patch(before, { manual_data: { process_stage: crmProcessStage(current) }, position: current.position })
+      notify('Contato movido para ' + crmProcessLabel(crmProcessStage(current)) + '.')
     } catch (e) {
       setContacts(snapshot.current)
       notify(e instanceof Error ? e.message : 'Não foi possível mover o contato.', true)
@@ -590,16 +598,19 @@ export function CrmKanbanView({
             (!ownerFilter || contact.owner_id === ownerFilter) &&
             (!course || crmCourseKey(d.curso) === course) &&
             (!campus || d.campus === campus) &&
-            (!shift || d.turno === shift)
+            (!shift || d.turno === shift) &&
+            matchesCrmInscriptionDate(contact, inscriptionStart, inscriptionEnd) &&
+            (!interactionFilter || crmInteractionLevel(contact)?.id === interactionFilter) &&
+            (!unresponsiveOnly || Boolean(crmInteractionMarker(contact, now)))
           )
         })
         .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id)),
-    [scoped, query, kind, ownerFilter, course, campus, shift],
+    [scoped, query, kind, ownerFilter, course, campus, shift, inscriptionStart, inscriptionEnd, interactionFilter, unresponsiveOnly, now],
   )
   const selected = contacts.find((contact) => contact.id === selectedId)
   const lostCount = visible.filter((contact) => Boolean(contact.loss_data)).length
   const boardColumns = archiveView === 'lost' ? [crmLossColumn]
-    : archiveView === 'board' ? [...crmStages, crmLossColumn] : crmStages
+    : archiveView === 'board' ? [...crmProcessStages, crmLossColumn] : crmProcessStages
   const draggingContact = contacts.find((contact) => contact.id === dragId)
   const options = (field: string) => field === 'curso'
     ? crmCourseOptions(scoped.map(contact => contact.current_data.curso))
@@ -869,6 +880,30 @@ export function CrmKanbanView({
               </select>
             </label>
           )}
+          <label className="min-w-0 space-y-1 text-xs text-slate-500">
+            <span>Inscrição de</span>
+            <input type="date" aria-label="Data inicial da inscrição" className={crmInput + ' min-w-0'}
+              value={inscriptionStart} max={inscriptionEnd || undefined}
+              aria-invalid={invalidInscriptionRange} aria-describedby={invalidInscriptionRange ? 'crm-inscription-range-error' : undefined}
+              onChange={event => setInscriptionStart(event.target.value)} />
+          </label>
+          <label className="min-w-0 space-y-1 text-xs text-slate-500">
+            <span>Nível de atendimento</span>
+            <select aria-label="Filtrar nível de atendimento" className={crmInput} value={interactionFilter} onChange={event => setInteractionFilter(event.target.value)}>
+              <option value="">Todos</option>
+              {crmInteractionLevels.map(level => <option key={level.id} value={level.id}>{level.label}</option>)}
+            </select>
+          </label>
+          <label className="flex min-h-10 items-center gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={unresponsiveOnly} onChange={event => setUnresponsiveOnly(event.target.checked)} />Sem interação / resposta
+          </label>
+          <label className="min-w-0 space-y-1 text-xs text-slate-500">
+            <span>Inscrição até</span>
+            <input type="date" aria-label="Data final da inscrição" className={crmInput + ' min-w-0'}
+              value={inscriptionEnd} min={inscriptionStart || undefined}
+              aria-invalid={invalidInscriptionRange} aria-describedby={invalidInscriptionRange ? 'crm-inscription-range-error' : undefined}
+              onChange={event => setInscriptionEnd(event.target.value)} />
+          </label>
           <div className="flex items-center justify-between gap-2">
             <label className="block min-w-0 flex-1 space-y-1 text-xs text-slate-600">
               <span>Situação do atendimento</span>
@@ -894,6 +929,10 @@ export function CrmKanbanView({
                 setCampus('')
                 setShift('')
                 setOwnerFilter('')
+                setInscriptionStart('')
+                setInscriptionEnd('')
+                setInteractionFilter('')
+                setUnresponsiveOnly(false)
                 setKind('all')
                 setQuery('')
                 setArchiveView('board')
@@ -904,6 +943,15 @@ export function CrmKanbanView({
           </div>
         </div>
       )}
+      {invalidInscriptionRange && <p id="crm-inscription-range-error" role="alert" className="text-sm text-red-700">
+        A data final da inscrição deve ser igual ou posterior à data inicial.
+      </p>}
+      {(inscriptionStart || inscriptionEnd) && <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+        <CalendarClock size={14} aria-hidden="true" />
+        <span>Inscrição: {inscriptionStart ? inscriptionStart.split('-').reverse().join('/') : 'Sem data inicial'} até {inscriptionEnd ? inscriptionEnd.split('-').reverse().join('/') : 'Sem data final'}</span>
+        <button type="button" className={crmButton + ' !p-1'} title="Limpar período de inscrição" aria-label="Limpar período de inscrição"
+          onClick={() => { setInscriptionStart(''); setInscriptionEnd('') }}><X size={14} /></button>
+      </div>}
       <div role="tablist" aria-label="Visualização do CRM" className="flex gap-5 border-b border-slate-200">
         {([
           ['board', 'Kanban', Columns3],
@@ -1113,8 +1161,8 @@ export function CrmKanbanView({
               onSave={async (data, cpf, owner) => {
                 setBusy(true)
                 try {
-                  const contact = await crmRpc<CrmContact>('crm_kanban_create', {
-                    p_cpf: cpf,
+                  const contact = await crmRpc<CrmContact>(cpf ? 'crm_kanban_create' : 'crm_kanban_create_partial', {
+                    ...(cpf ? { p_cpf: cpf } : {}),
                     p_data: data,
                     p_owner: owner,
                   })
@@ -1122,7 +1170,7 @@ export function CrmKanbanView({
                   setCreating(false)
                   setSelected(contact.id)
                   notify(
-                    'Cadastro salvo. Inscrições e contatos existentes foram mantidos no mesmo CPF.',
+                    cpf ? 'Cadastro salvo. Inscrições e contatos existentes foram mantidos no mesmo CPF.' : 'Inscrito parcial salvo. Cadastros coincidentes foram conferidos.',
                   )
                 } finally {
                   setBusy(false)

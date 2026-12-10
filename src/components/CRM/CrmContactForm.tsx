@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Save } from 'lucide-react'
 import { crmAssignableMembers, type CrmData, type CrmMember } from '../../lib/crmKanban'
 import { crmCourseLabel } from '../../lib/crmCourses'
+import { isCrmPartialIntake } from '../../lib/crmJourney'
 
 export const crmInput =
   'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100 disabled:bg-slate-50 disabled:text-slate-500'
@@ -24,6 +25,7 @@ const fields = [
 export function CrmContactForm({
   initial = {},
   cpf,
+  existing = false,
   members,
   manager,
   owner,
@@ -32,7 +34,8 @@ export function CrmContactForm({
   onCancel,
 }: {
   initial?: CrmData
-  cpf?: string
+  cpf?: string | null
+  existing?: boolean
   members: CrmMember[]
   manager: boolean
   owner?: string | null
@@ -53,6 +56,7 @@ export function CrmContactForm({
   const sellers = crmAssignableMembers(members)
   const legacyOwner = selectedOwner && !sellers.some((member) => member.id === selectedOwner)
   const [error, setError] = useState('')
+  const partial = isCrmPartialIntake(data, document)
   return (
     <form
       className="space-y-4"
@@ -60,12 +64,12 @@ export function CrmContactForm({
         event.preventDefault()
         setError('')
         const digits = document.replace(/\D/g, '')
-        if (!/^[\d.\-\s]+$/.test(document) || !/^\d{11}$/.test(digits) || /^0+$/.test(digits)) {
-          setError('Informe um CPF válido com 11 dígitos.')
+        if (document.trim() ? !/^[\d.\-\s]+$/.test(document) || !/^\d{11}$/.test(digits) || /^0+$/.test(digits) : !partial && !existing) {
+          setError('Informe um CPF válido ou preencha somente nome, e-mail e telefone para cadastrar um inscrito parcial.')
           return
         }
         const normalized = { ...data, curso: crmCourseLabel(data.curso) }
-        const changes = cpf
+        const changes = existing || cpf
           ? Object.fromEntries(
               Object.entries(normalized).filter(([key, value]) =>
                 (value ?? '') !== (key === 'curso' ? crmCourseLabel(initial[key]) : initial[key] ?? '')),
@@ -73,7 +77,7 @@ export function CrmContactForm({
           : Object.fromEntries(
               Object.entries(normalized).filter(
                 ([key, value]) =>
-                  !['ingressante_outra_ies', 'ies_origem'].includes(key) || Boolean(value),
+                  partial ? Boolean(value?.trim()) : !['ingressante_outra_ies', 'ies_origem'].includes(key) || Boolean(value),
               ),
             )
         try {
@@ -84,9 +88,9 @@ export function CrmContactForm({
       }}
     >
       <label className="block space-y-1 text-xs font-medium text-slate-600">
-        <span>CPF</span>
+        <span>CPF · opcional para inscrito parcial</span>
         <input
-          required
+          required={!partial && !existing}
           aria-label="CPF"
           className={crmInput}
           value={document}
@@ -95,6 +99,7 @@ export function CrmContactForm({
           onChange={(event) => setDocument(event.target.value)}
         />
       </label>
+      {!existing && partial && <p role="status" className="text-sm font-medium text-orange-800">Inscrito parcial</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         {fields.map(([key, label, type]) => (
           <label key={key} className="block space-y-1 text-xs font-medium text-slate-600">
@@ -152,7 +157,7 @@ export function CrmContactForm({
           </label>
         )}
       </div>
-      {manager && (
+      {manager && !(existing && !cpf) && (
         <label className="block space-y-1 text-xs font-medium text-slate-600">
           <span>Responsável</span>
           <select

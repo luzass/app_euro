@@ -1,6 +1,6 @@
 import { CheckCheck, Copy } from 'lucide-react'
 import type { CrmContact } from '../../lib/crmKanban'
-import { crmCadence, crmNegotiationScripts, crmPauseKey } from '../../lib/crmWorkflow'
+import { crmCadence, crmCadenceContext, crmNegotiationScripts, crmPauseKey } from '../../lib/crmWorkflow'
 import { crmButton, crmInput } from './CrmContactForm'
 
 export function CrmFollowupPanel({
@@ -36,7 +36,7 @@ export function CrmFollowupPanel({
   const name = (contact.current_data.nome || '').split(' ')[0]
   return (
     <>
-      {contact.stage === 'negociacao' && (
+      {crmCadenceContext(contact).stage === 'negociacao' && (
         <section className="space-y-3 border-t border-slate-200 pt-4">
           <h3 className="text-sm font-semibold">Qualificação · N4 a N7</h3>
           <label className="block space-y-1 text-xs text-slate-600">

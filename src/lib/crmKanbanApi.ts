@@ -28,6 +28,10 @@ export async function crmRpc<T>(name: string, parameters?: Record<string, unknow
       'A consulta da Gestão do CRM ainda precisa ser instalada no Supabase: crm_kanban_gestao_bi.sql.',
     )
   if (error) {
+    if (error.message?.includes('Campo nao permitido') && /process_stage|interaction_level|interaction_status/.test(error.message))
+      throw new Error('Instale a atualização das colunas e níveis de atendimento no Supabase: crm_kanban_jornada_comercial.sql.')
+    if (['crm_kanban_activity_v3', 'crm_kanban_resume_cadence_v3','crm_kanban_create_partial','crm_kanban_identify_partial'].includes(name) && ['PGRST202', '42883'].includes(error.code))
+      throw new Error('Instale a atualização das colunas e níveis de atendimento no Supabase: crm_kanban_jornada_comercial.sql.')
     if (name === 'crm_kanban_detail_section' && ['PGRST202', '42883'].includes(error.code))
       throw new Error('Instale a atualização da ficha no Supabase: crm_kanban_ficha_por_aba.sql.')
     if (

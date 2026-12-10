@@ -2,6 +2,7 @@ import type { Profile, Role } from './types'
 import { buildCoursePersona } from './coursePersona.ts'
 import type { CampaignData } from './campaignForecast'
 import type { GenericRow } from './dashboardHelpers'
+import { dateDay } from './campaignData.ts'
 
 export const crmRoles: Role[] = ['admin', 'reitoria', 'captacao_gerente', 'captacao', 'funcionario']
 export const crmStages = [
@@ -162,7 +163,7 @@ export interface CrmLossInfo {
 }
 export interface CrmContact {
   id: string
-  cpf: string
+  cpf: string | null
   owner_id: string | null
   stage: CrmStage
   position: number
@@ -186,6 +187,15 @@ export interface CrmContact {
   created_at: string
   updated_at: string
 }
+export function matchesCrmInscriptionDate(contact: Pick<CrmContact, 'current_data'>, start: string, end: string) {
+  if (!start && !end) return true
+  const from = start ? dateDay(start) : null
+  const to = end ? dateDay(end) : null
+  const day = dateDay(contact.current_data.data_inscricao)
+  if (day === null || start && from === null || end && to === null) return false
+  return (from === null || day >= from) && (to === null || day <= to)
+}
+
 export interface CrmMember {
   id: string
   nome: string

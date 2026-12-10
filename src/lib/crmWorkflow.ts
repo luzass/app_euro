@@ -1,5 +1,6 @@
 import { crmSearchKey, crmStages, type CrmContact, type CrmStage } from './crmKanban.ts'
 import { dateDay } from './campaignForecast.ts'
+import { crmProcessStage } from './crmJourney.ts'
 
 const dayMs = 86400000
 const key = (value: unknown) => crmSearchKey(value).replace(/[^a-z0-9]/g, '')
@@ -11,6 +12,7 @@ export const activityDirections = {
 } as const
 export function crmAcademicProgress(contact: CrmContact, now: number) {
   if (contact.official_enrollment) return { category: 'Matriculado', label: 'Matrícula confirmada' }
+  if (crmProcessStage(contact) === 'inscrito_parcial') return { category: 'Inscrito parcial', label: 'Cadastro parcial · inscrição ainda não confirmada' }
   if (!contact.has_inscription) return { category: 'Lead', label: 'Ainda sem inscrição na base' }
   const d = contact.current_data
   const paid = Boolean(d.matricula_data_baixa) || key(d.boleto_matricula) === 'baixado'
@@ -34,11 +36,21 @@ export function crmAcademicProgress(contact: CrmContact, now: number) {
   }
 }
 type PhaseContact = Pick<CrmContact, 'stage' | 'stage_entered_at' | 'checklist'>
-export function crmCadenceKey(contact: PhaseContact, code: string) {
-  return `cadence:${contact.stage}:${Date.parse(contact.stage_entered_at)}:${code}`
+  & { current_data?: CrmContact['current_data'] }
+export function crmCadenceContext(contact: PhaseContact) {
+  const level = contact.current_data?.interaction_level
+  return level && ['abordagem', 'negociacao', 'fechamento'].includes(level)
+    ? { stage: level as CrmStage, anchor: contact.current_data?.interaction_entered_at || contact.stage_entered_at }
+    : { stage: contact.stage, anchor: contact.stage_entered_at }
 }
-export const crmPauseKey = (contact: PhaseContact) =>
-  `cadence-paused:${contact.stage}:${Date.parse(contact.stage_entered_at)}`
+export function crmCadenceKey(contact: PhaseContact, code: string) {
+  const context = crmCadenceContext(contact)
+  return `cadence:${context.stage}:${Date.parse(context.anchor)}:${code}`
+}
+export const crmPauseKey = (contact: PhaseContact) => {
+  const context = crmCadenceContext(contact)
+  return `cadence-paused:${context.stage}:${Date.parse(context.anchor)}`
+}
 export function crmScriptCode(stage: CrmStage, index: number) {
   return (
     {
@@ -55,8 +67,9 @@ export function crmScriptCode(stage: CrmStage, index: number) {
   )
 }
 export function crmCadence(contact: PhaseContact) {
-  const stage = crmStages.find((item) => item.id === contact.stage)!
-  const anchor = Date.parse(contact.stage_entered_at)
+  const context = crmCadenceContext(contact)
+  const stage = crmStages.find((item) => item.id === context.stage)!
+  const anchor = Date.parse(context.anchor)
   return stage.scripts.map((script, index) => {
     const code = crmScriptCode(stage.id, index)
     return {

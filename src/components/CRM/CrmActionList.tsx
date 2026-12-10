@@ -1,6 +1,8 @@
 import { ChevronLeft, ChevronRight, ClipboardList, Phone, UserRound } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { crmStageLabel, crmWhatsapp, formatCrmPhone, type CrmContact, type CrmMember } from '../../lib/crmKanban'
+import { crmWhatsapp, formatCrmPhone, type CrmContact, type CrmMember } from '../../lib/crmKanban'
+import { crmProcessLabel, crmProcessStage } from '../../lib/crmJourney'
+import { CrmJourneyBadges } from './CrmJourneyBadges'
 import { buildCrmActions, crmActionDay, crmActionDescription, crmActionInWindow, type CrmActionWindow } from '../../lib/crmActions'
 import type { CrmReminder } from '../../lib/crmWorkflow'
 import { crmButton, crmInput } from './CrmContactForm'
@@ -81,7 +83,8 @@ export function CrmActionList({ contacts, members, now, ownerId, onOpen }: {
               <div className="min-w-0 space-y-1 break-words">
                 <p className="text-sm font-medium text-slate-900">{action.kind === 'manual' ? action.label : `${kinds[action.kind]} · ${action.label}`}</p>
                 <p className="text-sm text-slate-600">{crmActionDescription(action)}</p>
-                <p className="text-xs text-slate-500">{crmStageLabel(contact.stage)}</p>
+                <p className="text-xs text-slate-500">{crmProcessLabel(crmProcessStage(contact))}</p>
+                <CrmJourneyBadges contact={contact} now={now} />
               </div>
               <div className="space-y-1 text-xs">
                 <p className={action.due < now ? 'font-medium text-red-700' : 'font-medium text-slate-700'}>{timing(action.due, now)}</p>

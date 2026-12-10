@@ -7,6 +7,7 @@ import {
   formatCrmPhone,
   crmStages,
   crmAssignableMembers,
+  matchesCrmInscriptionDate,
 } from '../src/lib/crmKanban.ts'
 
 const profile = {
@@ -58,6 +59,24 @@ export function crmFixture() {
   }))
 }
 const rows = crmFixture()
+const dated = value => ({ current_data: { data_inscricao: value }, created_at: '2026-11-13T12:00:00Z' })
+for (const [value, start, end, expected] of [
+  ['13/11/2026', '2026-11-13', '2026-11-13', true],
+  ['2026-11-13', '2026-11-13', '2026-11-13', true],
+  ['13/11/2026 23:59:59', '2026-11-13', '2026-11-13', true],
+  ['2026-11-13T23:59:59', '2026-11-13', '2026-11-13', true],
+  ['12/11/2026', '2026-11-13', '', false],
+  ['14/11/2026', '', '2026-11-13', false],
+  ['13/11/2026', '2026-11-14', '2026-11-12', false],
+  ['29/02/2024', '2024-02-29', '2024-02-29', true],
+  ['29/02/2026', '', '2026-11-13', false],
+  [null, '', '', true], ['', '', '', true], ['invalid', '', '', true],
+  [null, '2026-11-13', '', false], ['', '', '2026-11-13', false],
+  ['invalid', '2026-11-13', '', false],
+  ['13/11/2026', 'invalid', '', false],
+  ['13/11/2026', '', 'invalid', false],
+]) assert.equal(matchesCrmInscriptionDate(dated(value), start, end), expected, JSON.stringify([value, start, end]))
+assert.deepEqual(rows.filter(row => matchesCrmInscriptionDate(row, '2026-11-13', '2026-11-13')).map(row => row.id), rows.filter(row => row.has_inscription).map(row => row.id), 'Date filter uses inscription date, never contact creation as fallback')
 const team = ['captacao', 'funcionario', 'captacao_gerente', 'admin', 'reitoria', 'coordenador', 'spike']
   .map((role, index) => ({ id: String(index), nome: role, role }))
 assert.deepEqual(crmAssignableMembers(team), [team[0]])

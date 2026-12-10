@@ -222,10 +222,18 @@ var crmStages = [
 
 // src/lib/crmWorkflow.ts
 var dayMs = 864e5;
-function crmCadenceKey(contact, code) {
-  return `cadence:${contact.stage}:${Date.parse(contact.stage_entered_at)}:${code}`;
+function crmCadenceContext(contact) {
+  const level = contact.current_data?.interaction_level;
+  return level && ["abordagem", "negociacao", "fechamento"].includes(level) ? { stage: level, anchor: contact.current_data?.interaction_entered_at || contact.stage_entered_at } : { stage: contact.stage, anchor: contact.stage_entered_at };
 }
-var crmPauseKey = (contact) => `cadence-paused:${contact.stage}:${Date.parse(contact.stage_entered_at)}`;
+function crmCadenceKey(contact, code) {
+  const context = crmCadenceContext(contact);
+  return `cadence:${context.stage}:${Date.parse(context.anchor)}:${code}`;
+}
+var crmPauseKey = (contact) => {
+  const context = crmCadenceContext(contact);
+  return `cadence-paused:${context.stage}:${Date.parse(context.anchor)}`;
+};
 function crmScriptCode(stage, index) {
   return {
     primeiro_contato: "C",
@@ -239,8 +247,9 @@ function crmScriptCode(stage, index) {
   }[stage] + (index + 1);
 }
 function crmCadence(contact) {
-  const stage = crmStages.find((item) => item.id === contact.stage);
-  const anchor = Date.parse(contact.stage_entered_at);
+  const context = crmCadenceContext(contact);
+  const stage = crmStages.find((item) => item.id === context.stage);
+  const anchor = Date.parse(context.anchor);
   return stage.scripts.map((script, index) => {
     const code = crmScriptCode(stage.id, index);
     return {

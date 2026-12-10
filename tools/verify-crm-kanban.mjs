@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process'
 import { crmFixture } from './test-crm-kanban.mjs'
 import { buildCrmActions, summarizeCrmActions } from '../src/lib/crmActions.ts'
 import { crmCourseKey } from '../src/lib/crmCourses.ts'
+import { crmCadenceContext } from '../src/lib/crmWorkflow.ts'
 
 const { chromium } = await import(
   pathToFileURL(resolve(process.argv[2], 'playwright/index.mjs')).href
@@ -233,6 +234,14 @@ try {
             ? new Date().toISOString()
             : old.stage_entered_at,
       }
+      if (patch.manual_data?.interaction_level && patch.manual_data.interaction_level !== old.current_data.interaction_level)
+        rows[index].current_data.interaction_entered_at = new Date().toISOString()
+      if (patch.manual_data?.process_stage || patch.manual_data?.interaction_level || patch.manual_data?.interaction_status)
+        events.push({ id: ++eventId, contact_id: old.id, event_type: 'journey', actor_id: 'manager-1', created_at: new Date().toISOString(), payload: {
+          process_from: old.current_data.process_stage ?? null, process_to: rows[index].current_data.process_stage ?? null,
+          level_from: old.current_data.interaction_level ?? null, level_to: rows[index].current_data.interaction_level ?? null,
+          status_from: old.current_data.interaction_status ?? null, status_to: rows[index].current_data.interaction_status ?? null,
+        } })
       result = rows[index]
     } else if (name === 'crm_kanban_detail_section') {
       result = {
@@ -271,7 +280,7 @@ try {
         ],
       }
       result = detailPageFixture(result, data)
-    } else if (name === 'crm_kanban_create') {
+    } else if (name === 'crm_kanban_create' || name === 'crm_kanban_create_partial') {
       const prior = rows.find((row) => row.cpf === data.p_cpf)
       if (prior) {
         prior.current_data = {
@@ -284,14 +293,23 @@ try {
         const added = {
           ...rows[0],
           id: 'new',
-          cpf: data.p_cpf,
+          cpf: data.p_cpf ?? null,
           owner_id: data.p_owner,
-          current_data: data.p_data,
+          current_data: { ...data.p_data, ...(name === 'crm_kanban_create_partial' ? { process_stage: 'inscrito_parcial', interaction_level: 'abordagem', interaction_entered_at: new Date().toISOString() } : {}) },
+          manual_data: data.p_data,
+          has_inscription: false,
+          official_enrollment: false,
+          stage: 'primeiro_contato',
+          checklist: {},
+          next_action_at: null,
+          last_interaction_at: null,
+          last_response_at: null,
+          last_outreach_at: null,
         }
         rows.push(added)
         result = added
       }
-    } else if (name === 'crm_kanban_activity_v2') {
+    } else if (name === 'crm_kanban_activity_v2' || name === 'crm_kanban_activity_v3') {
       const value = {
         id: data.p_activity ?? 'act' + ++eventId,
         contact_id: data.p_contact,
@@ -314,6 +332,7 @@ try {
         payload: { note: value.note },
       })
       const person = rows.find((row) => row.id === data.p_contact)
+      const cadenceContext = crmCadenceContext(person)
       person.version++
       if (data.p_direction !== 'note' && (!person.last_interaction_at || Date.parse(data.p_occurred) > Date.parse(person.last_interaction_at))) person.last_interaction_at = data.p_occurred
       if (data.p_direction === 'outbound' && (!person.last_outreach_at || Date.parse(data.p_occurred) > Date.parse(person.last_outreach_at))) person.last_outreach_at = data.p_occurred
@@ -326,18 +345,18 @@ try {
       if (data.p_direction === 'inbound') {
         person.last_response_at = data.p_occurred
         person.checklist[
-          'cadence-paused:' + person.stage + ':' + Date.parse(person.stage_entered_at)
+          'cadence-paused:' + cadenceContext.stage + ':' + Date.parse(cadenceContext.anchor)
         ] = true
       }
-      if (data.p_code && Date.parse(data.p_occurred) >= Date.parse(person.stage_entered_at))
+      if (data.p_code && Date.parse(data.p_occurred) >= Date.parse(cadenceContext.anchor))
         person.checklist[
-          'cadence:' + person.stage + ':' + Date.parse(person.stage_entered_at) + ':' + data.p_code
+          'cadence:' + cadenceContext.stage + ':' + Date.parse(cadenceContext.anchor) + ':' + data.p_code
         ] = true
       result = value.id
-    } else if (name === 'crm_kanban_resume_cadence') {
+    } else if (name === 'crm_kanban_resume_cadence' || name === 'crm_kanban_resume_cadence_v3') {
       const person = rows.find((row) => row.id === data.p_id)
       delete person.checklist[
-        'cadence-paused:' + person.stage + ':' + Date.parse(person.stage_entered_at)
+        'cadence-paused:' + crmCadenceContext(person).stage + ':' + Date.parse(crmCadenceContext(person).anchor)
       ]
       person.version++
       result = person
@@ -382,7 +401,9 @@ try {
   await page.goto('http://127.0.0.1:5191', { waitUntil: 'domcontentloaded', timeout: 60000 })
   await page.getByRole('heading', { name: 'CRM · Captação' }).waitFor()
   await page.getByRole('button', { name: 'Abrir ficha de Ana Oliveira', exact: true }).waitFor()
-  await page.getByRole('heading', { name: 'Desistência', exact: true }).waitFor()
+  await page.getByRole('heading', { name: 'Desistente', exact: true }).waitFor()
+  for (const heading of ['Leads Spike','Inscrito parcial','Inscrito','Em avaliação','Pré-matriculado','Matriculado'])
+    await page.getByRole('heading', { name: heading, exact: true }).waitFor()
   const summary = page.getByRole('region', { name: 'Resumo de ações do Kanban', exact: true })
   const summaryValues = async () => summary.locator('strong').allTextContents()
   const expectedSummary = () => Object.values(summarizeCrmActions(buildCrmActions(rows, Date.now()), Date.now())).map(String)
@@ -408,6 +429,44 @@ try {
   await page.screenshot({path:resolve(output,'crm-cursos-padronizados-mobile.png'),fullPage:true})
   await page.setViewportSize({width:1440,height:1050})
   await courseFilter.selectOption('')
+  const beforeDateFilter = calls.length
+  const inscriptionStart = page.getByLabel('Data inicial da inscrição', { exact: true })
+  const inscriptionEnd = page.getByLabel('Data final da inscrição', { exact: true })
+  await inscriptionStart.fill('2026-11-14')
+  assert.deepEqual(await visibleIds(), [])
+  await inscriptionEnd.fill('2026-11-13')
+  await page.getByRole('alert').filter({ hasText: 'A data final da inscrição' }).waitFor()
+  assert.equal(await inscriptionStart.getAttribute('aria-invalid'), 'true')
+  await inscriptionStart.fill('2026-11-13')
+  const datedRows = rows.filter(row => row.current_data.data_inscricao === '13/11/2026')
+  assert.deepEqual(await visibleIds(), datedRows.map(row => row.id).sort())
+  assert.deepEqual(await summaryValues(), Object.values(summarizeCrmActions(buildCrmActions(datedRows, Date.now()), Date.now())).map(String))
+  await courseFilter.selectOption('PSICOLOGIA')
+  assert.deepEqual(await visibleIds(), [])
+  await courseFilter.selectOption('')
+  await page.getByRole('tab', { name: 'Lista de Ações', exact: true }).click()
+  const datedActions = buildCrmActions(datedRows, Date.now())
+  const eligibleActionIds = new Set(datedActions.map(action => action.id))
+  const displayedActionIds = await page.getByRole('region', { name: 'Fila de ações', exact: true }).locator('[data-action-id]').evaluateAll(items => items.map(item => item.dataset.actionId))
+  assert.ok(displayedActionIds.length > 0)
+  assert.ok(displayedActionIds.every(id => eligibleActionIds.has(id)), 'Action list respects the inscription date filter')
+  await page.getByRole('tab', { name: 'Kanban', exact: true }).click()
+  await page.screenshot({ path: resolve(output, 'crm-data-inscricao-desktop.png'), fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth)
+  await page.screenshot({ path: resolve(output, 'crm-data-inscricao-mobile.png'), fullPage: true })
+  await page.getByRole('button', { name: 'Filtros do quadro', exact: true }).click()
+  await page.getByRole('status').filter({ hasText: 'Inscrição: 13/11/2026 até 13/11/2026' }).waitFor()
+  await page.getByRole('button', { name: 'Limpar período de inscrição', exact: true }).click()
+  assert.deepEqual(await visibleIds(), rows.map(row => row.id).sort())
+  assert.equal(calls.length, beforeDateFilter, 'Date filtering and changing views make no new database requests')
+  await page.setViewportSize({ width: 1440, height: 1050 })
+  await page.getByRole('button', { name: 'Filtros do quadro', exact: true }).click()
+  await inscriptionEnd.fill('2026-11-12')
+  assert.deepEqual(await visibleIds(), [])
+  await page.getByRole('button', { name: 'Limpar filtros do CRM', exact: true }).click()
+  assert.equal(await inscriptionEnd.inputValue(), '')
+  assert.deepEqual(await visibleIds(), rows.map(row => row.id).sort())
   await page.getByRole('button', { name: 'Filtros do quadro', exact: true }).click()
   await page.getByRole('button', { name: 'Abrir ficha de Carla Pereira', exact: true }).click()
   const legacyDrawer = page.getByRole('dialog', { name: 'Carla Pereira', exact: true })
@@ -497,7 +556,7 @@ try {
   const board = page.getByLabel('Quadro Kanban', { exact: true })
   assert.ok(await board.evaluate((element) => element.scrollWidth > element.clientWidth))
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-  const column = page.getByLabel('Contatos em Primeiro contato', { exact: true })
+  const column = page.getByLabel('Contatos em Inscrito', { exact: true })
   await column.evaluate((element) => {
     element.scrollTop = 220
   })
@@ -508,19 +567,19 @@ try {
   await page.screenshot({ path: resolve(output, 'kanban-desktop.png'), fullPage: true })
   const handle = page.getByRole('button', { name: 'Mover Ana Oliveira', exact: true })
   const start = await handle.boundingBox(),
-    target = await page.locator('[data-stage="negociacao"] header').boundingBox()
+    target = await page.locator('[data-stage="em_avaliacao"] header').boundingBox()
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
   await page.mouse.down()
   await page.mouse.move(start.x + 12, start.y + 18, { steps: 4 })
   await page.mouse.move(target.x + 100, target.y + 20, { steps: 20 })
   await page.mouse.up()
   await page.waitForFunction(() =>
-    document.querySelector('[data-stage="negociacao"] [data-contact-id="c1"]'),
+    document.querySelector('[data-stage="em_avaliacao"] [data-contact-id="c1"]'),
   )
-  await page.getByRole('status').filter({ hasText: 'Contato movido para Negociação.' }).waitFor()
+  await page.getByRole('status').filter({ hasText: 'Contato movido para Em avaliação.' }).waitFor()
   assert.ok(
     calls.some(
-      (call) => call.name === 'crm_kanban_save' && call.data.p_patch.stage === 'negociacao',
+      (call) => call.name === 'crm_kanban_save' && call.data.p_patch.manual_data?.process_stage === 'em_avaliacao',
     ),
   )
   const keyboardHandle = page.getByRole('button', { name: 'Mover Carla Pereira', exact: true })
@@ -564,6 +623,14 @@ try {
   })
   await page.getByRole('button', { name: 'Abrir ficha de Ana Oliveira', exact: true }).click()
   let drawer = page.getByRole('dialog', { name: 'Ana Oliveira', exact: true })
+  const originalStage = rows[0].stage
+  await drawer.getByLabel('Nível de atendimento do contato', { exact: true }).selectOption('negociacao')
+  await drawer.getByRole('button', { name: 'Registrar contato N1', exact: true }).waitFor()
+  assert.equal(rows[0].stage, originalStage, 'Interaction edits never change academic/source stage')
+  await drawer.getByLabel('Situação da interação', { exact: true }).selectOption('invalid')
+  await drawer.locator('span').filter({ hasText: /^Contato inválido$/ }).waitFor()
+  await drawer.getByLabel('Situação da interação', { exact: true }).selectOption('')
+  await drawer.screenshot({ path: resolve(output, 'crm-nivel-negociacao-desktop.png') })
   assert.deepEqual(await selectableOwners(drawer.getByLabel('Responsável do contato', { exact: true })), ['', 'seller-1', 'seller-3'])
   await drawer.getByRole('button', { name: 'Editar dados', exact: true }).click()
   await drawer
@@ -610,7 +677,7 @@ try {
   )
   assert.equal(reads(), beforeActivityReads, 'Saving an activity must not reload all cards')
   const activityCalls = calls.slice(activityCallStart)
-  const activityWrite = activityCalls.findIndex((call) => call.name === 'crm_kanban_activity_v2')
+  const activityWrite = activityCalls.findIndex((call) => call.name === 'crm_kanban_activity_v3')
   assert.ok(activityWrite >= 0)
   assert.equal(
     activityCalls.slice(activityWrite + 1).filter((call) => call.name === 'crm_kanban_detail_section' && call.data.p_section === 'contact').length,
@@ -670,7 +737,7 @@ try {
     'Reopening the same course reuses the cached reference',
   )
   await drawer.getByRole('button', { name: 'Histórico', exact: true }).click()
-  await drawer.locator('article').filter({ hasText: 'Primeiro contato' }).first().waitFor()
+  await drawer.locator('article').filter({ hasText: 'Em avaliação' }).first().waitFor()
   await drawer.screenshot({ path: resolve(output, 'crm-detail-desktop.png') })
   await drawer.getByRole('button', { name: 'Fechar ficha', exact: true }).click()
   await page.getByRole('button', { name: 'Novo contato', exact: true }).click()
@@ -684,6 +751,18 @@ try {
   await page.getByRole('dialog', { name: 'Ana CPF existente', exact: true }).waitFor()
   assert.equal(rows.length, 42)
   await page.getByRole('button', { name: 'Fechar ficha', exact: true }).click()
+  await page.getByRole('button', { name: 'Novo contato', exact: true }).click()
+  const partialForm = page.getByRole('dialog', { name: 'Novo contato', exact: true })
+  await partialForm.getByLabel('Nome completo', { exact: true }).fill('Cadastro parcial manual')
+  await partialForm.getByLabel('Telefone', { exact: true }).fill('61900000999')
+  await partialForm.getByLabel('E-mail', { exact: true }).fill('parcial@example.test')
+  await partialForm.getByRole('status').filter({ hasText: 'Inscrito parcial' }).waitFor()
+  await partialForm.getByLabel('Responsável no cadastro', { exact: true }).selectOption('seller-3')
+  await partialForm.getByRole('button', { name: 'Salvar', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Cadastro parcial manual', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Fechar ficha', exact: true }).click()
+  await page.locator('[data-stage="inscrito_parcial"] [data-contact-id="new"]').waitFor()
+  assert.equal(rows.length, 43)
   await page.goto('http://127.0.0.1:5191/?seller=1', {
     waitUntil: 'domcontentloaded',
     timeout: 60000,
@@ -720,7 +799,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await page.screenshot({ path: resolve(output, 'kanban-mobile.png'), fullPage: true })
   await summary.screenshot({ path: resolve(output, 'kanban-lembretes-mobile.png') })
-  const mobileColumn = page.getByLabel('Contatos em Primeiro contato', { exact: true })
+  const mobileColumn = page.getByLabel('Contatos em Leads Spike', { exact: true })
   await mobileColumn.evaluate((element) => {
     element.scrollTop = 0
   })
@@ -740,7 +819,7 @@ try {
     })
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await page.waitForFunction(
-    () => document.querySelector('[aria-label="Contatos em Primeiro contato"]').scrollTop > 20,
+    () => document.querySelector('[aria-label="Contatos em Leads Spike"]').scrollTop > 20,
   )
   await page.getByRole('button', { name: 'Abrir ficha de Bruno Souza', exact: true }).click()
   await page
@@ -776,7 +855,7 @@ try {
   await sellerDrawer.screenshot({ path: resolve(output, 'crm-desistencia-mobile.png') })
   await sellerDrawer.getByRole('button', { name: 'Fechar ficha', exact: true }).click()
   await page.getByRole('button', { name: 'Filtros do quadro', exact: true }).click()
-  const lossColumn = page.getByLabel('Contatos em Desistência', { exact: true })
+  const lossColumn = page.getByLabel('Contatos em Desistente', { exact: true })
   assert.equal(await lossColumn.getByRole('button', { name: 'Abrir ficha de Bruno Souza', exact: true }).count(), 1)
   assert.equal(await page.locator('[data-stage]:not([data-stage="desistencia"]) [data-contact-id="c2"]').count(), 0, 'Lost contact must not appear in its former phase')
   await page

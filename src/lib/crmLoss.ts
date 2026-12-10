@@ -1,8 +1,9 @@
 import type { CrmContact } from './crmKanban'
+import { crmProcessStage } from './crmJourney.ts'
 
 export type CrmArchiveView = 'board' | 'active' | 'lost' | 'archived'
-export const crmLossColumn = { id: 'desistencia', label: 'Desistência', color: '#b91c1c' } as const
-export const crmContactColumn = (contact: CrmContact) => contact.loss_data ? crmLossColumn.id : contact.stage
+export const crmLossColumn = { id: 'desistencia', label: 'Desistente', color: '#b91c1c' } as const
+export const crmContactColumn = (contact: CrmContact) => contact.loss_data ? crmLossColumn.id : crmProcessStage(contact)
 export const isCrmLossTarget = (id: string, contacts: CrmContact[]) =>
   id === 'stage:' + crmLossColumn.id || Boolean(contacts.find(contact => contact.id === id)?.loss_data)
 export const lossEvidence = {
