@@ -29,7 +29,7 @@ try {
   })
   browser = await chromium.launch({ channel: 'msedge', headless: true })
   const context = await browser.newContext({
-    viewport: { width: 1440, height: 1000 },
+    viewport: { width: 1440, height: 760 },
     timezoneId: 'America/Sao_Paulo',
   })
   const page = await context.newPage()
@@ -241,12 +241,38 @@ try {
     .getByLabel('Documentação encaminhada', { exact: true })
     .fill('Histórico escolar para análise')
   await drawer.getByLabel('Data e hora do envio', { exact: true }).fill('2020-01-01T07:00')
+  await drawer.getByLabel('Observação do envio', { exact: true }).fill(Array.from({ length:12 },(_,i)=>`Documento ${i+1}: registro de demonstração para análise de aproveitamento.`).join('\n'))
   await drawer.getByRole('button', { name: 'Salvar documentação', exact: true }).click()
   await drawer.getByText('1 aguardando retorno · 0 retornos recebidos').waitFor()
   assert.equal(documents.length, 1)
   assert.equal(calls.get('crm_kanban_documents'), readsBeforeSave + 1, 'A document write refreshes documents once')
   assert.equal(calls.get('crm_kanban_detail_section'), detailBeforeSave, 'A document write already returns the contact; inactive sections are not fetched')
-  await drawer.getByRole('button', { name: 'Registrar recebimento', exact: true }).click()
+  const receiptButton = drawer.getByRole('button', { name: 'Registrar recebimento', exact: true })
+  assert.equal(await receiptButton.isEnabled(),true)
+  await receiptButton.click()
+  const receiptDate = drawer.getByLabel('Data e hora do retorno da análise', { exact: true })
+  assert.equal(await receiptDate.evaluate(input=>input===document.activeElement),true,'Receipt button must bring the editor into view and focus its date, without a second click or automatic test scrolling')
+  const editorVisible = () => receiptDate.evaluate(input=> {
+    const rect=input.getBoundingClientRect(),parent=input.closest('[data-crm-drawer]').querySelector('.overflow-y-auto').getBoundingClientRect()
+    return rect.top>=parent.top && rect.bottom<=parent.bottom && rect.bottom<=innerHeight
+  })
+  assert.equal(await editorVisible(),true)
+  assert.equal(await receiptButton.getAttribute('aria-expanded'),'true')
+  await receiptButton.click()
+  assert.equal(await receiptDate.evaluate(input=>input===document.activeElement),true,'Repeating the same receipt action also reveals the already-open editor')
+  assert.equal(await editorVisible(),true)
+  await drawer.screenshot({ path: resolve(output, 'receipt-editor-desktop.png') })
+  await drawer.getByRole('button', { name: 'Cancelar edição', exact: true }).click()
+  assert.equal(await receiptButton.evaluate(button=>button===document.activeElement),true,'Cancelling returns keyboard focus to the original receipt button')
+  await page.setViewportSize({ width:390,height:844 })
+  await receiptButton.focus()
+  await receiptButton.press('Enter')
+  assert.equal(await receiptDate.evaluate(input=>input===document.activeElement),true)
+  assert.equal(await editorVisible(),true)
+  await drawer.screenshot({ path: resolve(output, 'receipt-editor-mobile.png') })
+  await drawer.getByRole('button', { name: 'Cancelar edição', exact: true }).click()
+  await page.setViewportSize({ width:1440,height:760 })
+  await receiptButton.click()
   await drawer
     .getByLabel('Data e hora do retorno da análise', { exact: true })
     .fill('2020-01-01T11:00')
@@ -310,7 +336,7 @@ try {
   assert.equal(await page.getByRole('alert').count(), 0, 'A failed refresh can be retried')
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: five-minute visible polling, overdue focus deduplication, manual refresh, section-limited reads after writes, optional IES, send/receipt/correct/cancel, history, read-only, missing migration and desktop/mobile screenshots; mocked RPC data only',
+    'PASS: receipt editor revealed/focused from long notes, repeated click, keyboard, cancel focus restoration and desktop/mobile; polling, section-limited reads, send/receipt/correct/cancel, history, read-only and missing migration preserved; mocked RPC data only',
   )
 } finally {
   await browser?.close()

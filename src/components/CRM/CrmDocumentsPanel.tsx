@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Ban, Check, Pencil, Plus, RefreshCw, Save, X } from 'lucide-react'
 import type { CrmContact } from '../../lib/crmKanban'
 import {
@@ -51,9 +51,19 @@ export function CrmDocumentsPanel({
   const [loading, setLoading] = useState(true)
   const [refresh, setRefresh] = useState(0)
   const [draft, setDraft] = useState<Draft | null>(null)
+  const [editorRequest, setEditorRequest] = useState(0)
+  const editorRef = useRef<HTMLFormElement>(null)
+  const triggerRef = useRef<HTMLElement | null>(null)
   const lastLoadAt = useRef(0)
   const pendingRead = useRef<Promise<CrmDocumentsWorkspace> | null>(null)
   const coursesId = useId()
+  const editorId = useId()
+  useLayoutEffect(() => {
+    const editor = editorRef.current
+    if (!editor) return
+    editor.scrollIntoView({ block: 'start', behavior: 'auto' })
+    editor.querySelector<HTMLInputElement | HTMLTextAreaElement>('[data-document-autofocus]:enabled')?.focus({ preventScroll: true })
+  }, [editorRequest])
   useEffect(() => {
     let live = true
     void Promise.resolve()
@@ -106,6 +116,7 @@ export function CrmDocumentsPanel({
     }
   }, [])
   const begin = (mode: Mode, row: CrmDocument | null = null) => {
+    triggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setError('')
     setDraft({
       mode,
@@ -123,6 +134,11 @@ export function CrmDocumentsPanel({
       receiptNote: row?.receipt_note ?? '',
       reason: '',
     })
+    setEditorRequest(request => request + 1)
+  }
+  const closeEditor = () => {
+    setDraft(null)
+    triggerRef.current?.focus()
   }
   const change = (field: keyof Draft, value: string) =>
     setDraft((d) => (d ? { ...d, [field]: value } : d))
@@ -139,6 +155,7 @@ export function CrmDocumentsPanel({
         </div>
         <div className="flex gap-2">
           <button
+            type="button"
             className={crmButton + ' !p-2'}
             title="Atualizar documentação"
             aria-label="Atualizar documentação"
@@ -148,7 +165,9 @@ export function CrmDocumentsPanel({
             <RefreshCw size={16} />
           </button>
           <button
+            type="button"
             className={crmButton}
+            aria-expanded={draft?.mode === 'new'}
             disabled={
               !editable ||
               saving ||
@@ -177,6 +196,8 @@ export function CrmDocumentsPanel({
       )}
       {draft && (
         <form
+          ref={editorRef}
+          id={editorId}
           className="space-y-3 border-y border-slate-200 py-4"
           onSubmit={async (e) => {
             e.preventDefault()
@@ -230,6 +251,7 @@ export function CrmDocumentsPanel({
                   <input
                     className={crmInput}
                     aria-label="Curso responsável pela análise"
+                    data-document-autofocus
                     list={coursesId}
                     required
                     maxLength={200}
@@ -288,6 +310,7 @@ export function CrmDocumentsPanel({
                   <input
                     className={crmInput}
                     aria-label="Data e hora do retorno da análise"
+                    data-document-autofocus={draft.mode === 'receipt' || undefined}
                     type="datetime-local"
                     step="1"
                     required={draft.mode === 'receipt'}
@@ -315,6 +338,7 @@ export function CrmDocumentsPanel({
                 <textarea
                   className={crmInput}
                   aria-label="Motivo da alteração"
+                  data-document-autofocus={draft.mode === 'cancel' || undefined}
                   required
                   maxLength={2000}
                   value={draft.reason}
@@ -323,7 +347,7 @@ export function CrmDocumentsPanel({
               </label>
             )}
             <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" className={crmButton} onClick={() => setDraft(null)}>
+              <button type="button" className={crmButton} onClick={closeEditor}>
                 <X size={15} />
                 Cancelar edição
               </button>
@@ -393,7 +417,10 @@ export function CrmDocumentsPanel({
               <div className="flex flex-wrap justify-end gap-2">
                 {!row.received_at && (
                   <button
+                    type="button"
                     className={crmButton}
+                    aria-expanded={draft?.mode === 'receipt' && draft.id === row.id}
+                    aria-controls={draft?.mode === 'receipt' && draft.id === row.id ? editorId : undefined}
                     disabled={saving}
                     onClick={() => begin('receipt', row)}
                   >
@@ -402,6 +429,7 @@ export function CrmDocumentsPanel({
                   </button>
                 )}
                 <button
+                  type="button"
                   className={crmButton + ' !p-2'}
                   disabled={saving}
                   title="Corrigir documentação"
@@ -411,6 +439,7 @@ export function CrmDocumentsPanel({
                   <Pencil size={15} />
                 </button>
                 <button
+                  type="button"
                   className={crmButton + ' !p-2'}
                   disabled={saving}
                   title="Cancelar envio"
