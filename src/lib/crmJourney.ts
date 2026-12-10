@@ -43,6 +43,13 @@ export function crmInteractionLevel(contact: CrmContact) {
   if (contact.official_enrollment || contact.loss_data) return undefined
   return { ...crmInteractionLevels[0], defaulted: true }
 }
+export function crmCardPalette(contact: CrmContact) {
+  const level = crmInteractionLevel(contact)?.id
+  if (level === 'abordagem') return { background: '#075985', ink: '#ffffff', muted: '#e0f2fe', alert: '#ffffff', divider: '#7dd3fc', border: '#075985' }
+  if (level === 'negociacao') return { background: '#fde047', ink: '#422006', muted: '#713f12', alert: '#7f1d1d', divider: '#a16207', border: '#ca8a04' }
+  if (level === 'fechamento') return { background: '#166534', ink: '#ffffff', muted: '#dcfce7', alert: '#ffffff', divider: '#86efac', border: '#166534' }
+  return { background: '#ffffff', ink: '#0f172a', muted: '#475569', alert: '#b91c1c', divider: '#cbd5e1', border: '#cbd5e1' }
+}
 export function crmInteractionMarker(contact: CrmContact, now: number) {
   if (contact.loss_data || contact.official_enrollment) return null
   const status = contact.current_data.interaction_status

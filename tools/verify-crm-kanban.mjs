@@ -402,7 +402,7 @@ try {
   await page.getByRole('heading', { name: 'CRM · Captação' }).waitFor()
   await page.getByRole('button', { name: 'Abrir ficha de Ana Oliveira', exact: true }).waitFor()
   await page.locator('[data-contact-id="c1"] [data-interaction-level="abordagem"]').getByText('Abordagem · padrão', { exact: true }).waitFor()
-  assert.equal(await page.locator('[data-contact-id="c1"]').evaluate(card => getComputedStyle(card).borderTopColor), 'rgb(2, 132, 199)')
+  assert.equal(await page.locator('[data-contact-id="c1"]').evaluate(card => getComputedStyle(card).backgroundColor), 'rgb(7, 89, 133)')
   await page.getByLabel('Cores dos níveis de atendimento', { exact: true }).waitFor()
   const boardHeight = await page.getByLabel('Quadro Kanban', { exact: true }).evaluate(board => board.getBoundingClientRect().height)
   assert.ok(boardHeight >= 900, 'Board height no longer shrinks to the space remaining below filters')
@@ -636,7 +636,7 @@ try {
   let drawer = page.getByRole('dialog', { name: 'Ana Oliveira', exact: true })
   const originalStage = rows[0].stage
   await drawer.getByLabel('Nível de atendimento do contato', { exact: true }).selectOption('negociacao')
-  assert.equal(await page.locator('[data-contact-id="c1"]').evaluate(card => getComputedStyle(card).borderTopColor), 'rgb(202, 138, 4)')
+  assert.equal(await page.locator('[data-contact-id="c1"]').evaluate(card => getComputedStyle(card).backgroundColor), 'rgb(253, 224, 71)')
   await drawer.getByRole('button', { name: 'Registrar contato N1', exact: true }).waitFor()
   assert.equal(rows[0].stage, originalStage, 'Interaction edits never change academic/source stage')
   await drawer.getByLabel('Situação da interação', { exact: true }).selectOption('invalid')

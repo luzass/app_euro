@@ -51,7 +51,9 @@ o SQL interrompe a instalação se não reconhecer o ponto de integração esper
 ## Atendimento
 
 O nível de atendimento aparece na ficha e em etiquetas com texto e cor no cartão:
-Abordagem (azul), Negociação (amarelo) e Fechamento (verde). O nível não é uma coluna.
+Abordagem (azul), Negociação (amarelo) e Fechamento (verde). O fundo inteiro do
+cartão usa essa cor, com texto branco no azul/verde e escuro no amarelo. O nível
+não é uma coluna.
 Contatos antigos sem nível definido mostram Abordagem como padrão visual, com
 essa indicação no cartão, sem editar os dados ou reiniciar a cadência legada.
 Sem interação, falta de resposta e contato inválido são marcadores independentes;

@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict'
 import { crmFixture } from './test-crm-kanban.mjs'
 import { crmCadence, crmCadenceKey, crmCadenceContext, crmPauseKey, crmReminders } from '../src/lib/crmWorkflow.ts'
-import { crmProcessStages, crmProcessStage, crmJourneyMovePreview, crmInteractionLevel, crmInteractionMarker, isCrmPartialIntake } from '../src/lib/crmJourney.ts'
+import { crmProcessStages, crmProcessStage, crmJourneyMovePreview, crmInteractionLevel, crmInteractionMarker, isCrmPartialIntake, crmCardPalette } from '../src/lib/crmJourney.ts'
 const c = { ...crmFixture()[0], has_inscription: false, last_interaction_at: null }
+const luminance = hex => {
+  const channels = hex.slice(1).match(/../g).map(value => parseInt(value,16)/255).map(value => value <= .04045 ? value/12.92 : ((value+.055)/1.055)**2.4)
+  return channels[0]*.2126 + channels[1]*.7152 + channels[2]*.0722
+}
+for (const level of ['abordagem','negociacao','fechamento',null]) {
+  const palette = crmCardPalette({ ...c, ...(level === null ? { official_enrollment:true } : { current_data:{ interaction_level:level } }) })
+  for (const key of ['ink','muted','alert']) {
+    const a = luminance(palette[key]), b = luminance(palette.background)
+    assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05) >= 4.5, `${level}/${key}: readable full-card text`)
+  }
+}
 assert.equal(crmInteractionLevel(c).id, 'abordagem')
 assert.equal(crmInteractionLevel(c).defaulted, true)
 assert.equal(crmCadenceContext(c).stage, 'primeiro_contato', 'Default color does not restart or rewrite a legacy cadence')

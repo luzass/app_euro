@@ -75,7 +75,7 @@ import { Loading } from '../components/UI/Loading'
 import { EmptyState } from '../components/UI/EmptyState'
 import { CRM_KANBAN_REFRESH } from '../lib/crmManagementCache'
 import { crmCourseKey, crmCourseLabel, crmCourseOptions } from '../lib/crmCourses'
-import { crmProcessStages, crmProcessStage, crmProcessLabel, crmJourneyMovePreview, crmInteractionLevels, crmInteractionLevel, crmInteractionMarker } from '../lib/crmJourney'
+import { crmProcessStages, crmProcessStage, crmProcessLabel, crmJourneyMovePreview, crmInteractionLevels, crmInteractionLevel, crmInteractionMarker, crmCardPalette } from '../lib/crmJourney'
 import { CrmJourneyBadges } from '../components/CRM/CrmJourneyBadges'
 
 type Scope = 'mine' | 'unassigned' | 'all'
@@ -87,6 +87,14 @@ const shortDate = (value: string) =>
     minute: '2-digit',
   }).format(new Date(value))
 const countLabel = (number: number) => new Intl.NumberFormat('pt-BR').format(number)
+function cardColors(contact: CrmContact): CSSProperties {
+  const palette = crmCardPalette(contact)
+  return {
+    backgroundColor: palette.background, color: palette.ink, borderColor: palette.border,
+    '--crm-card-ink': palette.ink, '--crm-card-muted': palette.muted,
+    '--crm-card-alert': palette.alert, '--crm-card-divider': palette.divider,
+  } as CSSProperties
+}
 
 function CardContent({
   contact,
@@ -127,25 +135,25 @@ function CardContent({
         )}
       </div>
       <CrmJourneyBadges contact={contact} now={now} />
-      <h3 className="break-words text-sm font-semibold leading-5 text-slate-950">
+      <h3 className="break-words text-sm font-semibold leading-5 text-[color:var(--crm-card-ink)]">
         {contact.current_data.nome || 'Nome não informado'}
       </h3>
-      <p className="mt-2 flex items-start gap-1.5 text-xs text-slate-600">
+      <p className="mt-2 flex items-start gap-1.5 text-xs text-[color:var(--crm-card-muted)]">
         <Phone size={12} className="mt-0.5 shrink-0" />
         {formatCrmPhone(contact.current_data.telefone)}
       </p>
-      <p className="mt-2 break-words text-xs font-medium leading-5 text-slate-700">
+      <p className="mt-2 break-words text-xs font-medium leading-5 text-[color:var(--crm-card-ink)]">
         {crmCourseLabel(contact.current_data.curso) || 'Curso não informado'}
       </p>
-      <p className="break-words text-xs leading-5 text-slate-500">
+      <p className="break-words text-xs leading-5 text-[color:var(--crm-card-muted)]">
         {contact.current_data.campus || 'Campus não informado'} ·{' '}
         {contact.current_data.turno || 'Turno não informado'}
       </p>
       {contact.has_inscription && (
-        <p className="mt-1 break-words text-[11px] leading-4 text-slate-600">{progress.label}</p>
+        <p className="mt-1 break-words text-[11px] leading-4 text-[color:var(--crm-card-muted)]">{progress.label}</p>
       )}
       {contact.loss_data && (
-        <p className="mt-2 break-words text-xs font-medium text-red-700">
+        <p className="mt-2 break-words text-xs font-medium text-[color:var(--crm-card-alert)]">
           Desistência · {contact.loss_data.reason_label}
         </p>
       )}
@@ -153,20 +161,20 @@ function CardContent({
         <p
           className={
             'mt-2 break-words text-[11px] leading-4 ' +
-            (idle || (next && next.due < now) ? 'text-red-700' : 'text-slate-500')
+            (idle || (next && next.due < now) ? 'font-semibold text-[color:var(--crm-card-alert)]' : 'text-[color:var(--crm-card-muted)]')
           }
         >
           {idle?.label ||
             (next ? next.label + ' · ' + shortDate(new Date(next.due).toISOString()) : '')}
         </p>
       )}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-100 pt-2 text-[11px]">
-        <span className="truncate text-slate-500">{owner || 'Sem responsável'}</span>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-[color:var(--crm-card-divider)] pt-2 text-[11px]">
+        <span className="truncate text-[color:var(--crm-card-muted)]">{owner || 'Sem responsável'}</span>
         {contact.next_action_at && (
           <span
             className={
               'inline-flex items-center gap-1 ' +
-              (overdue ? 'font-semibold text-red-700' : 'text-slate-500')
+              (overdue ? 'font-semibold text-[color:var(--crm-card-alert)]' : 'text-[color:var(--crm-card-muted)]')
             }
           >
             <CalendarClock size={12} />
@@ -201,11 +209,10 @@ function SortableCard({
     disabled: !editable,
   })
   const style: CSSProperties = {
+    ...cardColors(contact),
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.25 : 1,
-    borderTopWidth: crmInteractionLevel(contact) ? 3 : 1,
-    borderTopColor: crmInteractionLevel(contact)?.color,
   }
   const whatsapp = crmWhatsapp(contact.current_data.telefone)
   return (
@@ -213,7 +220,7 @@ function SortableCard({
       ref={setNodeRef}
       style={style}
       data-contact-id={contact.id}
-      className="relative rounded-lg border border-slate-200 bg-white shadow-sm focus-within:ring-2 focus-within:ring-sky-200"
+      className="relative rounded-lg border shadow-sm focus-within:ring-2 focus-within:ring-sky-300"
     >
       <button
         {...attributes}
@@ -222,7 +229,7 @@ function SortableCard({
         disabled={!editable}
         title={editable ? 'Mover cartão' : contact.loss_data ? 'Reabra o atendimento para movimentar' : 'Assuma o contato para movimentar'}
         aria-label={'Mover ' + (contact.current_data.nome || 'contato')}
-        className="absolute right-1.5 top-2 z-10 rounded p-1.5 text-slate-400 hover:bg-slate-100 disabled:opacity-25"
+        className="absolute right-1.5 top-2 z-10 rounded p-1.5 text-[color:var(--crm-card-ink)] hover:bg-black/10 disabled:opacity-25"
         style={{ touchAction: 'none' }}
       >
         <GripVertical size={16} />
@@ -230,7 +237,7 @@ function SortableCard({
       <button
         type="button"
         aria-label={'Abrir ficha de ' + (contact.current_data.nome || 'contato')}
-        className="block w-full rounded-lg p-3 text-left hover:bg-slate-50/60"
+        className="block w-full rounded-lg p-3 text-left hover:bg-white/10"
         onClick={onOpen}
       >
         <CardContent contact={contact} owner={owner} now={now} />
@@ -243,7 +250,7 @@ function SortableCard({
             !contact.loss_data && (
               <button
                 type="button"
-                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-sky-700 hover:bg-sky-50 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-[color:var(--crm-card-ink)] hover:bg-black/10 disabled:opacity-40"
                 disabled={busy}
                 onClick={onClaim}
               >
@@ -256,7 +263,7 @@ function SortableCard({
               href={whatsapp}
               target="_blank"
               rel="noreferrer"
-              className="rounded px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+              className="rounded border border-[color:var(--crm-card-divider)] px-2 py-1 text-xs font-semibold text-[color:var(--crm-card-ink)] hover:bg-black/10"
             >
               WhatsApp
             </a>
@@ -1059,7 +1066,7 @@ export function CrmKanbanView({
         </div>
         <DragOverlay dropAnimation={null}>
           {draggingContact && (
-            <div className="w-[267px] rounded-lg border border-sky-300 bg-white p-3 shadow-xl">
+            <div className="w-[267px] rounded-lg border p-3 shadow-xl" style={cardColors(draggingContact)}>
               <CardContent
                 contact={draggingContact}
                 now={now}
