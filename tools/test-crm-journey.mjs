@@ -3,6 +3,12 @@ import { crmFixture } from './test-crm-kanban.mjs'
 import { crmCadence, crmCadenceKey, crmCadenceContext, crmPauseKey, crmReminders } from '../src/lib/crmWorkflow.ts'
 import { crmProcessStages, crmProcessStage, crmJourneyMovePreview, crmInteractionLevel, crmInteractionMarker, isCrmPartialIntake } from '../src/lib/crmJourney.ts'
 const c = { ...crmFixture()[0], has_inscription: false, last_interaction_at: null }
+assert.equal(crmInteractionLevel(c).id, 'abordagem')
+assert.equal(crmInteractionLevel(c).defaulted, true)
+assert.equal(crmCadenceContext(c).stage, 'primeiro_contato', 'Default color does not restart or rewrite a legacy cadence')
+assert.equal(crmInteractionLevel({ ...c, stage: 'negociacao' }).id, 'negociacao')
+assert.equal(crmInteractionLevel({ ...c, stage: 'fechamento' }).id, 'fechamento')
+assert.equal(crmInteractionLevel({ ...c, official_enrollment: true }), undefined, 'Do not invent an interaction level for completed contacts')
 const intake = { nome: 'Pessoa de Teste', email: 'teste@example.test', telefone: '61999990000' }
 assert.equal(isCrmPartialIntake(intake, ''), true)
 assert.equal(isCrmPartialIntake({ ...intake, curso: '', estado: null }, ''), true)

@@ -38,7 +38,10 @@ export function crmProcessStage(contact: CrmContact): CrmProcessStage {
 export const crmProcessLabel = (id: string) => crmProcessStages.find(stage => stage.id === id)?.label ?? id
 export function crmInteractionLevel(contact: CrmContact) {
   const level = contact.current_data.interaction_level || contact.stage
-  return crmInteractionLevels.find(item => item.id === level)
+  const selected = crmInteractionLevels.find(item => item.id === level)
+  if (selected) return { ...selected, defaulted: false }
+  if (contact.official_enrollment || contact.loss_data) return undefined
+  return { ...crmInteractionLevels[0], defaulted: true }
 }
 export function crmInteractionMarker(contact: CrmContact, now: number) {
   if (contact.loss_data || contact.official_enrollment) return null

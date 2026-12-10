@@ -533,10 +533,10 @@ export function CrmContactDrawer({
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-xs text-slate-500">
               <span>Nível de atendimento</span>
-              <select className={crmInput} aria-label="Nível de atendimento do contato" value={crmInteractionLevel(contact)?.id ?? ''}
+              <select className={crmInput} aria-label="Nível de atendimento do contato" value={crmInteractionLevel(contact)?.defaulted ? '' : crmInteractionLevel(contact)?.id ?? ''}
                 disabled={!operationalEditable || busy || contact.official_enrollment}
                 onChange={event => void patch({ manual_data: { interaction_level: event.target.value } })}>
-                <option value="" disabled>Ainda não definido</option>
+                <option value="" disabled>Abordagem · padrão</option>
                 {crmInteractionLevels.map(level => <option key={level.id} value={level.id}>{level.label}</option>)}
               </select>
             </label>

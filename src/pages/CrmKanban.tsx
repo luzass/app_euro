@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -296,7 +295,7 @@ function Column({
         <span className="text-xs font-semibold tabular-nums text-slate-500">{contacts.length}</span>
       </header>
       <div
-        className="crm-column-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-y-contain p-2.5"
+        className="crm-column-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto p-2.5"
         tabIndex={0}
         aria-label={'Contatos em ' + stage.label}
       >
@@ -364,26 +363,6 @@ export function CrmKanbanView({
     const timer = window.setInterval(() => setNow(Date.now()), 60000)
     return () => clearInterval(timer)
   }, [])
-  useLayoutEffect(() => {
-    const resize = () => {
-      if (board.current)
-        board.current.style.setProperty(
-          '--crm-board-height',
-          Math.min(
-            820,
-            Math.max(360, window.innerHeight - board.current.getBoundingClientRect().top - 18),
-          ) + 'px',
-        )
-    }
-    resize()
-    const observer = new ResizeObserver(resize)
-    if (board.current?.parentElement) observer.observe(board.current.parentElement)
-    window.addEventListener('resize', resize)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', resize)
-    }
-  }, [loading, showFilters, feedback, workspace, loadError, view])
   const notify = useCallback((text: string, error = false) => setFeedback({ text, error }), [])
   useEffect(() => {
     if (!feedback) return
@@ -984,7 +963,7 @@ export function CrmKanbanView({
       ) : (
       <div role="tabpanel" id="crm-panel-board" aria-labelledby="crm-view-board" className="space-y-4">
       <CrmReminderSummary contacts={visible} now={now} />
-      <div className="flex items-center justify-between gap-3 text-xs text-slate-500">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
         <span>
           {busy ? (
             <span className="inline-flex items-center gap-1">
@@ -995,6 +974,12 @@ export function CrmKanbanView({
             'Quadro de atendimento'
           )}
         </span>
+        <div aria-label="Cores dos níveis de atendimento" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {crmInteractionLevels.map(level => <span key={level.id} className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: level.color }} />{level.label}
+          </span>)}
+          <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-gray-500" />Sem interação</span>
+        </div>
         <select
           className="max-w-[210px] rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-600"
           aria-label="Ir para fase"
@@ -1046,7 +1031,7 @@ export function CrmKanbanView({
           ref={board}
           aria-label="Quadro Kanban"
           className="crm-board flex min-w-0 gap-3 overflow-x-auto overscroll-x-contain pb-3"
-          style={{ height: 'var(--crm-board-height, 520px)', scrollbarGutter: 'stable' }}
+          style={{ height: 'max(640px, calc(100dvh - 7rem))', scrollbarGutter: 'stable' }}
         >
           {boardColumns.map((stage) => {
             const rows = visible.filter((contact) => crmContactColumn(contact) === stage.id)
